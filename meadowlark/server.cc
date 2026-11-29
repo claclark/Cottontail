@@ -656,6 +656,33 @@ std::string server_path(const std::string &executable, std::string *error) {
   return "";
 }
 
+bool manage(const std::string &directory, const std::string &executable,
+            std::string *error) {
+  auto path = server_path(executable.empty() ? "meadowlark" : executable, error);
+  if (path.empty())
+    return false;
+  std::error_code failure;
+  std::filesystem::create_directories(directory, failure);
+  if (failure) {
+    safe_error(error) = "Cannot create workspace: " + directory + ": " +
+                        failure.message();
+    return false;
+  }
+  std::string meadow =
+      (std::filesystem::path(directory) / MANAGED_MEADOW_NAME).string();
+  // Reserve the name. Ordinary meadow creation also accepts an empty directory.
+  if (mkdir(meadow.c_str(), 0777) != 0) {
+    safe_error(error) = "Cannot create managed meadow: " + meadow + ": " +
+                        std::strerror(errno);
+    return false;
+  }
+  if (create_meadow(meadow, error) == nullptr)
+    return false;
+  if (!config(meadow, path, {"--monitor"}, error))
+    return false;
+  return open_meadow(meadow, error) != nullptr;
+}
+
 bool config(const std::string &meadow, const std::string &executable,
             std::string *error) {
   return config(meadow, executable, {}, error);

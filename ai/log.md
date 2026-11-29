@@ -1397,3 +1397,10 @@
 - Recorded the managed-workspace and Python release plan, including Git
   updates, tag discovery, and open questions about startup sync and idle
   server lifetime.
+
+2026-11-29T22:47:13Z
+- Added one-time workspace setup with `meadowlark --manage DIR` and Warren
+  activation through the workspace directory. Quoted the directory in
+  `Working::ls` so activation can find shards in paths containing spaces.
+  The Meadowlark app and the managed-directory and remote Warren test
+  targets built successfully. Runtime verification is pending.

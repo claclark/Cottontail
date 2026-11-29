@@ -8,6 +8,14 @@ specification. [Server protocol](server-protocol.md)
 
 ## Activation and discovery
 
+`meadowlark --manage DIR` creates the workspace directory if needed,
+creates `DIR/.meadow`, configures its server with `--monitor`, and connects
+once to start it. Any existing entry named `.meadow` makes setup fail.
+Subsequent clients can open `DIR` or `DIR/.meadow`. For an explicitly
+supplied directory, `Warren::make` looks for a child directory named
+`.meadow` and opens it using its own DNA. An empty argument selects
+`DEFAULT_BURROW` directly.
+
 The `server` block in a burrow's `dna` selects server activation. Its
 `active` field is interpreted by `okay()`, and `command` gives the command
 used to start the server. A configuration change takes the burrow lock

@@ -343,13 +343,14 @@ std::vector<std::string> Working::ls(const std::string &prefix) {
   FILE *fp = fopen("/usr/bin/ls", "r");
   if (fp) {
     fclose(fp);
-    ls_command = "/usr/bin/ls " + working_;
+    ls_command = "/usr/bin/ls";
   } else {
     fp = fopen("/bin/ls", "r");
     assert(fp);
     fclose(fp);
-    ls_command = "/bin/ls " + working_;
+    ls_command = "/bin/ls";
   }
+  ls_command += " -- " + quoted_directory();
   FILE *pipe = popen(ls_command.c_str(), "r");
   assert(pipe);
   std::string pattern = "^" + prefix + "\\.*";

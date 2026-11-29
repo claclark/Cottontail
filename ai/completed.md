@@ -4,6 +4,14 @@ Record completed milestones here, with links to implementation notes and the
 verification performed. Keep upcoming work in [plan.md](plan.md) and dated
 activity in [log.md](log.md).
 
+## Managed directory setup
+
+`meadowlark --manage DIR` creates a fresh `DIR/.meadow` and starts its
+monitor. Clients can open the workspace directory directly. The app test
+covers existing entries, local activation through the parent, and indexing
+a new file immediately after setup. Verification so far is compile-only.
+See [server-architecture.md](server-architecture.md).
+
 ## Local Warren Activation
 
 `Warren::local(wlock, error)` activates a directory burrow with a caller-held

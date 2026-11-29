@@ -88,6 +88,17 @@ cc_test(
 )
 
 sh_test(
+    name = "manage_app_test",
+    size = "small",
+    srcs = ["manage.sh"],
+    data = [
+        "//apps:fluffy",
+        "//apps:meadowlark",
+    ],
+    tags = ["requires-network"],
+)
+
+sh_test(
     name = "splade_app_test",
     size = "small",
     srcs = ["splade.sh"],

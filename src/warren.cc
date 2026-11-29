@@ -139,7 +139,15 @@ std::shared_ptr<Warren> Warren::make(const std::string &burrow,
                                      std::string *error) {
   if (is_regular_file(burrow))
     return single_file_burrow(burrow, error);
-  const std::string &directory = burrow.empty() ? DEFAULT_BURROW : burrow;
+  std::string directory = burrow;
+  if (burrow.empty()) {
+    directory = DEFAULT_BURROW;
+  } else {
+    std::string meadow = burrow + "/" + meadowlark::MANAGED_MEADOW_NAME;
+    struct stat status;
+    if (stat(meadow.c_str(), &status) == 0 && S_ISDIR(status.st_mode))
+      directory = meadow;
+  }
   std::string lock_error;
   bool busy;
   auto wlock = WLock::obtain(directory, &lock_error, &busy);
@@ -147,10 +155,10 @@ std::shared_ptr<Warren> Warren::make(const std::string &burrow,
     safe_set(error) = lock_error;
     return nullptr;
   }
-  std::string dna, dna_error;
+  std::string dna;
   std::map<std::string, std::string> parameters;
-  if (read_dna(directory + "/" + DNA_NAME, &dna, &dna_error) &&
-      cook(dna, &parameters, &dna_error) && parameters.contains("server")) {
+  if (read_dna(directory + "/" + DNA_NAME, &dna) &&
+      cook(dna, &parameters) && parameters.contains("server")) {
     std::map<std::string, std::string> server;
     if (!cook(parameters.at("server"), &server, error))
       return nullptr;

@@ -16,6 +16,7 @@ void usage(std::string program_name) {
             << " [--create|--recreate [ngram[:n]] [parameter:value ...]]"
             << " [--tsv path...] [--jsonl|--json path...]"
             << " [--text path...] [--code path...]...\n"
+            << "       " << program_name << " --manage directory\n"
             << "       " << program_name
             << " [--meadow meadow] --config [server-argument ...]\n"
             << "       " << program_name
@@ -50,6 +51,17 @@ int main(int argc, char **argv) {
   }
   if (argc <= 1)
     return 0;
+  if (argv[1] == std::string("--manage")) {
+    if (argc != 3 || argv[2][0] == '\0') {
+      usage(program_name);
+      return 1;
+    }
+    if (!cottontail::meadowlark::manage(argv[2], program_name, &error)) {
+      std::cerr << program_name << ": " << error << "\n";
+      return 1;
+    }
+    return 0;
+  }
   std::string meadow;
   if (argc > 2 &&
       (argv[1] == std::string("-m") || argv[1] == std::string("--meadow"))) {

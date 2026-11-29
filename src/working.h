@@ -95,14 +95,7 @@ public:
   }
   Working(const std::string &working, bool mkdir)
       : working_(working), temp_counter_(0) {
-    std::string quoted_working = "'";
-    for (char c : working) {
-      if (c == '\'')
-        quoted_working += "'\\''";
-      else
-        quoted_working += c;
-    }
-    quoted_working += "'";
+    const std::string quoted_working = quoted_directory();
     if (mkdir) {
       // TODO: Replace with direct function calls. Maybe boost can do this?
       std::string mkdir_command = "/bin/mkdir -p -- " + quoted_working;
@@ -164,6 +157,16 @@ public:
 
 private:
   Working(){};
+  std::string quoted_directory() const {
+    std::string quoted = "'";
+    for (char c : working_) {
+      if (c == '\'')
+        quoted += "'\\''";
+      else
+        quoted += c;
+    }
+    return quoted + "'";
+  }
   std::mutex lock_;
   std::set<std::string> load_;
   std::string working_;

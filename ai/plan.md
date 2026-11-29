@@ -34,9 +34,6 @@ An independent watchdog could periodically run `git pull --ff-only` in a
 GitHub checkout. Plan to exclude `.git/` from indexing and `.meadow/` from
 version control.
 
-1. **Manage a directory.** `meadowlark --manage DIR` creates the directory
-   and its `.meadow` as needed, configures monitoring, and starts it
-   immediately. Running it again reuses the meadow and any running server.
 2. **Ignore rules.** Support `.gitignore` syntax and keep the active meadow
    unconditionally excluded. Decide where to read rules (including a possible
    `.meadow/meadowlark.ignore`) and which layer handles changes to them.
