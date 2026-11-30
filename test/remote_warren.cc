@@ -47,15 +47,21 @@ class TestServer {
 public:
   bool start(bool monitor = false) {
     // Bazel's TEST_TMPDIR can be longer than a Unix socket address.
-    std::string directory = "/tmp/remote-warren-XXXXXX";
-    if (mkdtemp(directory.data()) == nullptr)
-      return false;
-    directory_ = directory;
-    meadow_ = directory_ + "/test.meadow";
+    bool create = directory_.empty();
+    if (create) {
+      std::string directory = "/tmp/remote-warren-XXXXXX";
+      if (mkdtemp(directory.data()) == nullptr)
+        return false;
+      directory_ = directory;
+      meadow_ = directory_ + "/test.meadow";
+    } else {
+      // A previously terminated server leaves its socket until the next bind.
+      std::filesystem::remove(socket_path());
+    }
     child_ = fork();
     if (child_ == 0) {
       std::string error;
-      if (create_server_meadow(meadow_, &error)) {
+      if (!create || create_server_meadow(meadow_, &error)) {
         std::ofstream legacy(meadow_ + "/meadowlark.url");
         legacy << "http://127.0.0.1:12345/\n";
         legacy.close();
@@ -236,8 +242,26 @@ TEST(RemoteWarren, MonitorSyncsText) {
   ASSERT_TRUE(wait_for(name, "editor save")) << error;
   ASSERT_TRUE(wait_for(temp_name, "")) << error;
 
+  // Change the workspace while the server is stopped. The ignore file must
+  // keep the new .tmp out, while the tracked source disappears from the index.
+  reader.reset();
+  server.stop();
   ASSERT_TRUE(std::filesystem::remove(source));
+  auto git = directory.parent_path() / ".git";
+  std::filesystem::create_directory(git);
+  std::ofstream(git / "config") << "repository metadata";
+  std::ofstream(directory / ".git") << "gitdir: elsewhere\n";
+  std::ofstream(directory / ".gitignore") << "*.tmp\n!.git\n";
+  std::ofstream(temporary) << "ignored";
+  std::ofstream(directory / "offline") << "created offline";
+  ASSERT_TRUE(server.start(true));
+  reader = server.connect(&error);
+  ASSERT_NE(reader, nullptr) << error;
+  ASSERT_TRUE(wait_for("./sub/offline", "created offline")) << error;
+  ASSERT_TRUE(wait_for("./.git/config", "")) << error;
+  ASSERT_TRUE(wait_for("./sub/.git", "")) << error;
   ASSERT_TRUE(wait_for(name, "")) << error;
+  ASSERT_TRUE(wait_for(temp_name, "")) << error;
 }
 
 TEST(RemoteWarren, SessionsAndDisconnect) {

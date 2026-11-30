@@ -8,6 +8,8 @@
   GCL-specific optimizer/hopper helpers. Built into the core Cottontail
   library.
 - `meadowlark/`: Meadowlark layer built on top of the core library.
+- `monitor/`: standalone file tree monitoring library and its tests. See
+  [monitor.md](monitor.md) for the architecture.
 - `apps/`: currently useful CLI binaries and dataset utilities.
 - `expr/`: historical TREC/SPLADE programs, benchmarks, and scratch tools.
 - `iirj/`: the paper's TREC collection-update and JSON-table experiments,

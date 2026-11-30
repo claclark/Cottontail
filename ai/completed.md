@@ -4,6 +4,14 @@ Record completed milestones here, with links to implementation notes and the
 verification performed. Keep upcoming work in [plan.md](plan.md) and dated
 activity in [log.md](log.md).
 
+## File tree monitoring and startup sync
+
+The standalone `//monitor` library supplies canonical paths, hierarchical
+ignore rules, startup reconciliation, and a peekable FIFO. Meadowlark seeds
+it from the workspace filename inventory. See [monitor.md](monitor.md) for
+the cutoff policy and [the usage guide](../monitor/README.md) for the API.
+Verification is compile-only pending the user's regression run.
+
 ## Managed directory setup
 
 `meadowlark --manage DIR` creates a fresh `DIR/.meadow` and starts its

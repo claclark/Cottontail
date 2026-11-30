@@ -33,7 +33,7 @@ cc_library(
     }),
     linkstatic = True,
     visibility = [
-        "//src:__pkg__",
+        "//monitor:__pkg__",
         "//test:__pkg__",
     ],
 )

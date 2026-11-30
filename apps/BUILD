@@ -125,7 +125,7 @@ cc_binary(
 cc_binary(
     name = "monitor",
     srcs = ["monitor.cc"],
-    deps = ["//src:cottontail"],
+    deps = ["//monitor"],
 )
 
 cc_binary(

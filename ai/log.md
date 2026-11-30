@@ -1404,3 +1404,19 @@
   `Working::ls` so activation can find shards in paths containing spaces.
   The Meadowlark app and the managed-directory and remote Warren test
   targets built successfully. Runtime verification is pending.
+
+2026-11-30T15:53:52Z
+- Added `monitor/README.md` describing the current file monitor and the
+  planned standalone interface for search services.
+
+2026-11-30T16:16:03Z
+- Moved Monitor into its own Bazel package with in-memory ignore tests and
+  live tree tests. Added tracked-name startup reconciliation, layered ignore
+  files, and FIFO peek/pop. Meadowlark supplies its inventory and DNA mtime.
+  Documented the architecture in `ai/monitor.md` and compiled the external
+  README example against efsw alone. All 69 Bazel targets built. Runtime
+  regression tests are pending.
+
+2026-11-30T17:23:51Z
+- Meadowlark excludes `.git` files and directories at any depth from monitor
+  discovery and the initial inventory. The app and remote Warren test compiled.

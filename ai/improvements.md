@@ -12,6 +12,16 @@ The implementation and TREC update/deletion verification are recorded in
 [hazel.md](hazel.md) and [completed.md](completed.md#deletions-and-text-garbage-collection).
 The directory-locking checkpoint is also in [completed.md](completed.md#directory-locking).
 
+## Embedded NUL handling
+
+- Fix `Utf8Tokenizer::split_()` stopping at the first NUL. For
+  `alpha<NUL>beta`, positional indexing sees both words, but TF-IDF foraging
+  through `bow()` misses `beta`. Add a regression case comparing the two paths.
+- In the same follow-up, audit Cottontail and Meadowlark for other places
+  where length-delimited text passes through NUL-terminated string operations.
+  Check leading, embedded, and trailing NULs, including the known n-gram
+  feature translation caveat in [regex.md](regex.md).
+
 ## Meadowlark Server Access
 
 - Before serving requests or returning burrow DNA, verify that the caller

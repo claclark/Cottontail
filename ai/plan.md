@@ -31,19 +31,9 @@ can read and write ordinary files without knowing about Meadowlark. The live
 index gives agents a memory they can query across those files and across
 sessions. A Git pull that changes the working tree feeds the same monitor.
 An independent watchdog could periodically run `git pull --ff-only` in a
-GitHub checkout. Plan to exclude `.git/` from indexing and `.meadow/` from
-version control.
+GitHub checkout. Meadowlark excludes `.git` from indexing. Keep `.meadow/`
+out of version control.
 
-2. **Ignore rules.** Support `.gitignore` syntax and keep the active meadow
-   unconditionally excluded. Decide where to read rules (including a possible
-   `.meadow/meadowlark.ignore`) and which layer handles changes to them.
-   Editing a rule can change eligibility throughout an otherwise idle subtree.
-3. **Startup sync.** Reconcile managed paths added, changed, or removed while
-   the server was down. Explore a meadow-wide timestamp to avoid retaining
-   per-file timestamps. One candidate is the start time of the last completed
-   reconciliation. A shard's mtime can advance while a file is still queued,
-   and a copied file can retain an old mtime. The choice is open. Limit the
-   reconciliation to filesystem-managed records.
 4. **File types.** Check monitored input for UTF-8 text and choose an append
    adapter. Consider treating embedded NUL as binary even in valid UTF-8.
    Settle recognition and replacement behavior in that diff.

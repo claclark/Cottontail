@@ -35,9 +35,9 @@
 
 #include "meadowlark/meadowlark.h"
 #include "meadowlark/remote_protocol.h"
+#include "monitor/monitor.h"
 #include "src/core.h"
 #include "src/dna.h"
-#include "src/monitor.h"
 #include "src/recipe.h"
 #include "src/warren.h"
 #include "src/wlock.h"
@@ -468,22 +468,25 @@ void serve_rpc(std::unique_ptr<Socket> client,
 
 // Monitor reports names relative to root. Open each component without
 // following symlinks, since the path may have changed while it was queued.
-bool sync_file(std::shared_ptr<Warren> warren, int root, const std::string &path,
+bool sync_file(std::shared_ptr<Warren> warren, int root, const std::string &filename,
                std::string *error) {
-  const std::string filename = "." + path;
-  const auto relative = std::filesystem::path(path).relative_path();
+  const std::filesystem::path relative(filename);
   Descriptor input(-1);
   int parent = root;
   for (auto part = relative.begin(); part != relative.end(); ++part) {
     int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY;
     if (std::next(part) != relative.end())
       flags |= O_DIRECTORY;
+    if (!(flags & O_DIRECTORY)) {
+      struct stat entry;
+      if (fstatat(parent, part->c_str(), &entry, AT_SYMLINK_NOFOLLOW) == 0 &&
+          !S_ISREG(entry.st_mode))
+        return erase(warren, filename, error);
+    }
     int fd = openat(parent, part->c_str(), flags);
     if (fd < 0) {
-      if (errno == ENOENT || errno == ENOTDIR)
+      if (errno == ENOENT || errno == ENOTDIR || errno == ELOOP)
         return erase(warren, filename, error);
-      if (errno == ELOOP)
-        return true;
       safe_error(error) = std::strerror(errno);
       return false;
     }
@@ -496,7 +499,7 @@ bool sync_file(std::shared_ptr<Warren> warren, int root, const std::string &path
     return false;
   }
   if (!S_ISREG(status.st_mode))
-    return true;
+    return erase(warren, filename, error);
 
   std::string contents;
   char buffer[64 * 1024];
@@ -519,13 +522,44 @@ void monitor_files(std::stop_token stop, std::shared_ptr<Monitor> monitor,
                    std::shared_ptr<Warren> warren, int root) {
   std::stop_callback wake(stop, [&] { monitor->stop(); });
   while (!stop.stop_requested()) {
-    std::string path = monitor->next();
+    std::string path = monitor->pop();
     if (path.empty())
       break;
     std::string error;
     if (!sync_file(warren, root, path, &error))
-      std::cerr << "Meadowlark monitor: ." << path << ": " << error << '\n';
+      std::cerr << "Meadowlark monitor: " << path << ": " << error << '\n';
   }
+}
+
+std::shared_ptr<Monitor> workspace_monitor(std::shared_ptr<Warren> writer,
+                                           const std::filesystem::path &burrow,
+                                           std::string *error) {
+  writer->start();
+  std::vector<std::string> tracked;
+  bool inventoried =
+      is_meadow(writer, error) && meadow_inventory(writer, &tracked, error);
+  writer->end();
+  if (!inventoried)
+    return nullptr;
+  // Only workspace-relative features belong to the monitor.
+  auto index_dir = burrow.filename();
+  std::erase_if(tracked, [&](const auto &name) {
+    if (!name.starts_with("./"))
+      return true;
+    auto path = std::filesystem::path(name).lexically_normal();
+    return path.empty() || *path.begin() == ".." || *path.begin() == index_dir ||
+           std::find(path.begin(), path.end(), ".git") != path.end();
+  });
+  std::string exclude = "/";
+  for (char c : burrow.filename().string()) {
+    if (std::string_view("\\*?[").find(c) != std::string_view::npos)
+      exclude += '\\';
+    exclude += c;
+  }
+  exclude += '/';
+  auto cutoff = std::filesystem::last_write_time(burrow / DNA_NAME);
+  return Monitor::make(burrow.parent_path().string(), tracked, {exclude, ".git"},
+                       {".gitignore", ".ignore"}, cutoff, error);
 }
 
 bool serve(int listener, std::shared_ptr<WLock> wlock, bool monitor_filesystem,
@@ -545,37 +579,32 @@ bool serve(int listener, std::shared_ptr<WLock> wlock, bool monitor_filesystem,
   Descriptor root(-1);
   std::shared_ptr<Monitor> monitor;
   std::jthread worker;
+  std::filesystem::path burrow;
   if (monitor_filesystem) {
-    auto burrow = std::filesystem::canonical(wlock->working()->make_name("."));
+    burrow = std::filesystem::canonical(wlock->working()->make_name("."));
     auto directory = burrow.parent_path();
     root.reset(open(directory.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY));
     if (root.get() < 0) {
       safe_error(error) = "Cannot open monitor root: " + directory.string();
       return false;
     }
-    monitor = Monitor::make(directory.string(), {"/" + burrow.filename().string()},
-                            error);
-    if (monitor == nullptr)
-      return false;
   }
   std::shared_ptr<Warren> warren;
   for (;;) {
     if (warren == nullptr &&
-        activation.wait_for(0ms) == std::future_status::ready) {
+        (monitor_filesystem || activation.wait_for(0ms) == std::future_status::ready)) {
       const Activation &result = activation.get();
       if (result.warren == nullptr) {
         safe_set(error) = result.error;
         return false;
       }
       warren = result.warren;
-      if (monitor != nullptr) {
+      if (monitor_filesystem) {
         auto writer = warren->clone(error);
         if (writer == nullptr)
           return false;
-        writer->start();
-        bool meadow = is_meadow(writer, error);
-        writer->end();
-        if (!meadow)
+        monitor = workspace_monitor(writer, burrow, error);
+        if (!monitor)
           return false;
         worker = std::jthread(monitor_files, monitor, writer, root.get());
       }

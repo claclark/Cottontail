@@ -1029,6 +1029,8 @@ bool decode_path(const std::string &text, std::string *path) {
   return true;
 }
 
+} // namespace
+
 bool meadow_inventory(std::shared_ptr<Warren> warren,
                       std::vector<std::string> *paths, std::string *error) {
   assert(paths != nullptr);
@@ -1044,7 +1046,12 @@ bool meadow_inventory(std::shared_ptr<Warren> warren,
   for (hopper->tau(minfinity + 1, &p, &q); p < maxfinity;
        hopper->tau(p + 1, &p, &q)) {
     std::string path;
-    if (!decode_path(json_translate(warren->txt()->translate(p, q)), &path)) {
+    auto text = warren->txt()->translate(p, q);
+    auto end = text.rfind(close_string_token);
+    if (text.starts_with(open_string_token) && end >= open_string_token.size() &&
+        end != std::string::npos) {
+      path = text.substr(open_string_token.size(), end - open_string_token.size());
+    } else if (!decode_path(json_translate(text), &path)) {
       safe_error(error) = "Cannot decode meadow filename";
       return false;
     }
@@ -1054,6 +1061,7 @@ bool meadow_inventory(std::shared_ptr<Warren> warren,
   return true;
 }
 
+namespace {
 bool expand_selectors(std::shared_ptr<Warren> warren,
                       const std::vector<std::string> &selectors,
                       std::vector<std::string> *paths, std::string *error) {

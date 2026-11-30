@@ -56,8 +56,10 @@ appends stdout and stderr to `meadowlark.log`, beginning each run with a
 startup timestamp.
 
 With `--server --monitor`, a worker uses its own Warren clone to sync changes
-in the meadow's parent directory. The initial walk is silent and skips the
-meadow itself. A changed regular file is stored as text under its root-relative
+in the meadow's parent directory. The initial walk reconciles its tracked
+filenames with the workspace and skips the meadow itself. See the
+[monitor architecture](monitor.md) for startup and ignore rules. A changed regular file is stored as text
+under its root-relative
 Meadowlark name, such as `./sub/notes.tsv`. A missing file is erased. The
 worker logs per-file errors to `meadowlark.log` and continues. Use
 `--config --monitor` to enable this mode on subsequent server launches.

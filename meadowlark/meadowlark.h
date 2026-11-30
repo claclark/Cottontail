@@ -32,6 +32,9 @@ std::shared_ptr<Warren> create_meadow(std::string *error = nullptr);
 std::shared_ptr<Warren> open_meadow(const std::string &meadow,
                                     std::string *error = nullptr);
 std::shared_ptr<Warren> open_meadow(std::string *error = nullptr);
+// Read the filename inventory from a started Warren.
+bool meadow_inventory(std::shared_ptr<Warren> warren,
+                      std::vector<std::string> *paths, std::string *error = nullptr);
 bool already_appended(std::shared_ptr<Warren> warren,
                       const std::string &filename, bool *appended,
                       std::string *error = nullptr);
