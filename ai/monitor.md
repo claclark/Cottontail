@@ -70,7 +70,18 @@ timestamp, so files newer than the configuration can be revisited on every
 restart. Reconfiguration can advance it past an unsynced change. A durable
 sync checkpoint would be a different choice for the caller.
 
-The monitor worker resolves each path under an open root descriptor and
-appends or erases through its own Warren clone. The component tests cover
+The server runs in the meadow's parent directory. The worker checks each
+queued path for removal, symlinks, or replacement by a non-regular file. In
+those cases it erases the indexed file. For a regular file, Meadowlark's
+`classify` skips known unwanted extensions, then samples up to 8 KiB to
+check format signatures and consistency with UTF-8. The sample may end in
+the middle of a character. Embedded NUL is accepted.
+
+Among files that pass, the extension selects the ordinary JSONL, TSV, or
+code appender, with plain text as the default. Suffix matching ignores case.
+A skipped regular file leaves the index alone. The worker logs the path and
+reason for each skip, read error, or append error and continues. A failed
+replacement retains the previous committed version until a later sync succeeds.
+The component tests cover
 rule matching in memory and queue behavior in temporary trees. The server
 integration tests cover synchronization into an actual meadow.

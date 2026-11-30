@@ -1420,3 +1420,13 @@
 2026-11-30T17:23:51Z
 - Meadowlark excludes `.git` files and directories at any depth from monitor
   discovery and the initial inventory. The app and remote Warren test compiled.
+
+2026-11-30T21:23:37Z
+- Added managed-file classification and dispatch through the filename-based
+  appenders. Servers work in the burrow's parent directory. Code lines now
+  use `:line:`. Added classifier and managed-workspace regression cases and
+  updated the metadata and monitoring notes. All 69 targets compiled.
+
+2026-11-30T21:27:57Z
+- Made every NONE classification report its reason and routed skipped files
+  through the monitor log. Updated the classifier regression expectations.

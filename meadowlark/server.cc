@@ -56,11 +56,6 @@ public:
       close(fd_);
   }
   int get() const { return fd_; }
-  void reset(int fd) {
-    if (fd_ >= 0)
-      close(fd_);
-    fd_ = fd;
-  }
   Descriptor(const Descriptor &) = delete;
   Descriptor &operator=(const Descriptor &) = delete;
 
@@ -466,67 +461,48 @@ void serve_rpc(std::unique_ptr<Socket> client,
     session->close();
 }
 
-// Monitor reports names relative to root. Open each component without
-// following symlinks, since the path may have changed while it was queued.
-bool sync_file(std::shared_ptr<Warren> warren, int root, const std::string &filename,
+bool sync_file(std::shared_ptr<Warren> warren, const std::string &filename,
                std::string *error) {
-  const std::filesystem::path relative(filename);
-  Descriptor input(-1);
-  int parent = root;
-  for (auto part = relative.begin(); part != relative.end(); ++part) {
-    int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY;
-    if (std::next(part) != relative.end())
-      flags |= O_DIRECTORY;
-    if (!(flags & O_DIRECTORY)) {
-      struct stat entry;
-      if (fstatat(parent, part->c_str(), &entry, AT_SYMLINK_NOFOLLOW) == 0 &&
-          !S_ISREG(entry.st_mode))
-        return erase(warren, filename, error);
-    }
-    int fd = openat(parent, part->c_str(), flags);
-    if (fd < 0) {
-      if (errno == ENOENT || errno == ENOTDIR || errno == ELOOP)
+  // A queued file or one of its parent directories may have become a symlink.
+  std::filesystem::path path;
+  for (const auto &part : std::filesystem::path(filename)) {
+    path /= part;
+    struct stat status;
+    if (lstat(path.c_str(), &status) != 0) {
+      if (errno == ENOENT || errno == ENOTDIR)
         return erase(warren, filename, error);
       safe_error(error) = std::strerror(errno);
       return false;
     }
-    input.reset(fd);
-    parent = fd;
+    if (S_ISLNK(status.st_mode) ||
+        (path == filename && !S_ISREG(status.st_mode)))
+      return erase(warren, filename, error);
   }
-  struct stat status;
-  if (fstat(input.get(), &status) < 0) {
-    safe_error(error) = std::strerror(errno);
+
+  switch (classify(filename, error)) {
+  case InputType::TEXT:
+    return append_text(warren, filename, error);
+  case InputType::CODE:
+    return append_code(warren, filename, error);
+  case InputType::JSONL:
+    return append_jsonl(warren, filename, error, 0, false);
+  case InputType::TSV:
+    return append_tsv(warren, filename, error);
+  case InputType::NONE:
     return false;
   }
-  if (!S_ISREG(status.st_mode))
-    return erase(warren, filename, error);
-
-  std::string contents;
-  char buffer[64 * 1024];
-  for (;;) {
-    ssize_t n = read(input.get(), buffer, sizeof(buffer));
-    if (n == 0)
-      break;
-    if (n < 0) {
-      if (errno == EINTR)
-        continue;
-      safe_error(error) = std::strerror(errno);
-      return false;
-    }
-    contents.append(buffer, n);
-  }
-  return append_text(warren, filename, contents, error);
+  return false;
 }
 
 void monitor_files(std::stop_token stop, std::shared_ptr<Monitor> monitor,
-                   std::shared_ptr<Warren> warren, int root) {
+                   std::shared_ptr<Warren> warren) {
   std::stop_callback wake(stop, [&] { monitor->stop(); });
   while (!stop.stop_requested()) {
     std::string path = monitor->pop();
     if (path.empty())
       break;
     std::string error;
-    if (!sync_file(warren, root, path, &error))
+    if (!sync_file(warren, path, &error))
       std::cerr << "Meadowlark monitor: " << path << ": " << error << '\n';
   }
 }
@@ -562,7 +538,8 @@ std::shared_ptr<Monitor> workspace_monitor(std::shared_ptr<Warren> writer,
                        {".gitignore", ".ignore"}, cutoff, error);
 }
 
-bool serve(int listener, std::shared_ptr<WLock> wlock, bool monitor_filesystem,
+bool serve(int listener, std::shared_ptr<WLock> wlock,
+           const std::filesystem::path &burrow, bool monitor_filesystem,
            std::string *error) {
   using namespace std::chrono_literals;
   std::string dna;
@@ -576,19 +553,8 @@ bool serve(int listener, std::shared_ptr<WLock> wlock, bool monitor_filesystem,
     result.warren = Warren::local(wlock, &result.error);
     return result;
   }).share();
-  Descriptor root(-1);
   std::shared_ptr<Monitor> monitor;
   std::jthread worker;
-  std::filesystem::path burrow;
-  if (monitor_filesystem) {
-    burrow = std::filesystem::canonical(wlock->working()->make_name("."));
-    auto directory = burrow.parent_path();
-    root.reset(open(directory.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY));
-    if (root.get() < 0) {
-      safe_error(error) = "Cannot open monitor root: " + directory.string();
-      return false;
-    }
-  }
   std::shared_ptr<Warren> warren;
   for (;;) {
     if (warren == nullptr &&
@@ -606,7 +572,7 @@ bool serve(int listener, std::shared_ptr<WLock> wlock, bool monitor_filesystem,
         monitor = workspace_monitor(writer, burrow, error);
         if (!monitor)
           return false;
-        worker = std::jthread(monitor_files, monitor, writer, root.get());
+        worker = std::jthread(monitor_files, monitor, writer);
       }
       std::cerr << "Meadowlark Warren ready\n";
     }
@@ -789,9 +755,17 @@ bool server(const std::string &burrow, std::string *error, bool monitor) {
   if (!ensure_output_stream(STDOUT_FILENO, error) ||
       !ensure_output_stream(STDERR_FILENO, error))
     return false;
+  std::error_code failure;
+  auto directory = std::filesystem::canonical(
+      burrow.empty() ? DEFAULT_BURROW : burrow, failure);
+  if (failure) {
+    safe_error(error) =
+        "Cannot resolve burrow: " + burrow + ": " + failure.message();
+    return false;
+  }
   std::string lock_error;
   bool busy;
-  auto wlock = WLock::obtain(burrow, &lock_error, &busy);
+  auto wlock = WLock::obtain(directory.string(), &lock_error, &busy);
   if (wlock == nullptr) {
     if (busy)
       return true;
@@ -806,6 +780,11 @@ bool server(const std::string &burrow, std::string *error, bool monitor) {
   if (!check_server_owner(working->make_name(DNA_NAME), error) ||
       !redirect_log(working->make_name("meadowlark.log"), error))
     return false;
+  std::filesystem::current_path(directory.parent_path(), failure);
+  if (failure) {
+    safe_error(error) = "Cannot enter burrow parent: " + failure.message();
+    return false;
+  }
   const std::time_t started_at = std::time(nullptr);
   std::tm utc{};
   if (gmtime_r(&started_at, &utc) != nullptr)
@@ -840,7 +819,7 @@ bool server(const std::string &burrow, std::string *error, bool monitor) {
   std::cerr << "Meadowlark server listening at " << path << "\n";
   bool success = false;
   try {
-    success = serve(listener.get(), wlock, monitor, error);
+    success = serve(listener.get(), wlock, directory, monitor, error);
   } catch (const std::exception &exception) {
     safe_error(error) =
         "Meadowlark server failed: " + std::string(exception.what());

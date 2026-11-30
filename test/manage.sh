@@ -45,12 +45,36 @@ server_pid=${owner##*/}
 [[ -S "$meadow/meadowlark.sock" ]]
 echo "fresh managed text" > "$workspace/note.txt"
 reject_manage "$workspace"
+wait_for_hit() {
+  for ((i = 0; i < 100; i++)); do
+    "$fluffy" --burrow "$workspace" <<< "$1" > "$root/result"
+    if grep -Fq "$2" "$root/result"; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  echo "missing workspace hit for $1" >&2
+  return 1
+}
+wait_for_hit '(<< : ./note.txt)' 'fresh managed text'
+
+mkdir "$workspace/sub"
+echo '{"answer":"rabbit"}' > "$workspace/sub/record.jsonl"
+printf 'first\tsecond\n' > "$workspace/sub/rows.tsv"
+echo 'int counter;' > "$workspace/sub/sample.cc"
+wait_for_hit '(<< :answer: ./sub/record.jsonl)' rabbit
+wait_for_hit '(<< :1: ./sub/rows.tsv)' second
+wait_for_hit '(<< :line: ./sub/sample.cc)' counter
+
+# The second row fails. The first row must not replace the committed version.
+printf '{"answer":"partial"}\n{"answer":\n' > "$workspace/sub/record.jsonl"
 for ((i = 0; i < 100; i++)); do
-  "$fluffy" --burrow "$workspace" <<< '(<< : ./note.txt)' > "$root/result"
-  if grep -Fq 'fresh managed text' "$root/result"; then
-    exit 0
+  if grep -Fq 'Meadowlark monitor: ./sub/record.jsonl:' "$meadow/meadowlark.log"; then
+    break
   fi
   sleep 0.1
 done
-echo "file added after --manage did not appear in the workspace index" >&2
-exit 1
+grep -Fq 'Meadowlark monitor: ./sub/record.jsonl:' "$meadow/meadowlark.log"
+wait_for_hit '(<< :answer: ./sub/record.jsonl)' rabbit
+echo '{"answer":"recovered"}' > "$workspace/sub/record.jsonl"
+wait_for_hit '(<< :answer: ./sub/record.jsonl)' recovered

@@ -16,6 +16,9 @@ extern const std::string DEFAULT_MEADOW;
 
 enum class InputType { NONE, TSV, JSONL, TEXT, CODE };
 
+// Classify a regular file for managed ingestion. On NONE, report why in error.
+InputType classify(const std::string &filename, std::string *error = nullptr);
+
 struct InputFile {
   InputType type = InputType::NONE;
   std::string filename;

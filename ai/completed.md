@@ -4,6 +4,15 @@ Record completed milestones here, with links to implementation notes and the
 verification performed. Keep upcoming work in [plan.md](plan.md) and dated
 activity in [log.md](log.md).
 
+## Managed file types and code lines
+
+Meadowlark classifies regular workspace files before selecting the existing
+text, code, JSONL, or TSV appender. Servers run in the meadow's parent so
+the filename used to read each file also identifies it in the index.
+New code ingestions use `:line:` for physical line numbers. See
+[monitor.md](monitor.md) and [meadowlark.md](meadowlark.md).
+All 69 Bazel targets compiled. Runtime regression tests are pending.
+
 ## File tree monitoring and startup sync
 
 The standalone `//monitor` library supplies canonical paths, hierarchical

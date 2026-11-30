@@ -53,14 +53,15 @@ any stale `meadowlark.sock` socket. It starts listening before activating
 the Warren locally through `Warren::local(wlock)`. RPC session threads wait
 for activation to finish before replying to the greeting. The server
 appends stdout and stderr to `meadowlark.log`, beginning each run with a
-startup timestamp.
+startup timestamp. Every server runs with the resolved burrow's parent
+as its working directory.
 
 With `--server --monitor`, a worker uses its own Warren clone to sync changes
 in the meadow's parent directory. The initial walk reconciles its tracked
 filenames with the workspace and skips the meadow itself. See the
-[monitor architecture](monitor.md) for startup and ignore rules. A changed regular file is stored as text
-under its root-relative
-Meadowlark name, such as `./sub/notes.tsv`. A missing file is erased. The
+[monitor architecture](monitor.md) for startup and ignore rules. For an accepted regular
+file the worker passes its workspace-relative name, such as `./sub/notes.tsv`,
+to the appender selected by Meadowlark. A missing file is erased. The
 worker logs per-file errors to `meadowlark.log` and continues. Use
 `--config --monitor` to enable this mode on subsequent server launches.
 

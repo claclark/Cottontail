@@ -320,7 +320,7 @@ bool append_code(std::shared_ptr<Warren> warren, const std::string &filename,
     warren->abort();
     return finish(false);
   }
-  addr line_feature = warren->featurizer()->featurize("#");
+  addr line_feature = warren->featurizer()->featurize(":line:");
   addr contents_p = maxfinity, contents_q = minfinity;
   addr line_number = 1;
   std::string line;

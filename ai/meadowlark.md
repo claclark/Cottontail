@@ -49,7 +49,7 @@ Ordinary words and names remain available to source data and applications.
 | `/.` | A nonempty file-data segment containing a `//` filename and local data. |
 | `:` | A data object in a file. |
 | `::` | A TSV header record, when a header is requested. |
-| `#` | A token-bearing physical code line; its value is the one-based line number. |
+| `:line:` | A token-bearing physical code line with its one-based line number as the value. |
 
 JSON member annotations use colon paths such as `:type:`, `:filename:`, and
 `:parameters:container:`. These describe fields inside an object; they do not
@@ -205,8 +205,9 @@ Ingestion does not scan the complete file in advance.
 A text or code file with addressable tokens is one ordinary `:` object. Code is
 appended a physical line at a time. Each physical line advances a one-based
 counter, including blank or otherwise tokenless lines. A line that produced a
-valid token interval receives `#` with that physical line number as its
-annotation value; a tokenless line receives no `#` annotation. A completely
+valid token interval receives `:line:` with that physical line number as its
+annotation value. Older code ingestions used `#` and keep it until the file
+is re-appended. Tokenless lines have no line annotation. A completely
 tokenless file follows the source-only rule described below and has no `:`.
 
 Thus a code query can return the matching line interval and its physical line
@@ -356,7 +357,7 @@ with the pathname. On those indices, find a file's metadata with
 
 The last query is the standard inverse lookup: given any interval query `Q`,
 find the `/.` segment containing it, then return that segment's leading `//`
-filename. It works for ordinary objects, TSV records, and `#` code lines.
+filename. It works for ordinary objects, TSV records, and `:line:` code lines.
 
 Current path normalization is deliberately small: a filename containing no
 `/` is prefixed with `./`; other paths are unchanged.

@@ -34,9 +34,6 @@ An independent watchdog could periodically run `git pull --ff-only` in a
 GitHub checkout. Meadowlark excludes `.git` from indexing. Keep `.meadow/`
 out of version control.
 
-4. **File types.** Check monitored input for UTF-8 text and choose an append
-   adapter. Consider treating embedded NUL as binary even in valid UTF-8.
-   Settle recognition and replacement behavior in that diff.
 5. **Tagged JSON.** `append_tagged(tag, json, ...)` stores an object directly
    in the meadow under a feature such as `#claim`, without a filesystem file.
    On first use, store an `@` record with the tag name and the first object's
@@ -44,8 +41,8 @@ out of version control.
    The intended discovery query is `#` for tag descriptions and `#claim` for
    the objects carrying that tag. A feature count may suffice to detect first
    use. Work out how to distinguish a known tag with no remaining objects.
-   Bare `#` already marks code lines in existing meadows, so its new use needs
-   a compatibility decision.
+   Legacy code files can still carry bare `#` line annotations. Current code
+   appends use `:line:`.
 6. **Idle server lifecycle.** Explore trimming memory while the watcher stays
    active, or letting the server exit after the last client leaves and full
    consolidation finishes. Python's next open can launch the configured server,

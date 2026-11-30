@@ -67,8 +67,8 @@ mapping from source columns to those features. If `header` is true, the header
 record itself uses `::`.
 
 Token-bearing text and code files are each one `:` object. Token-bearing
-physical code lines use `#`; the annotation value is the one-based physical
-line number. Blank or otherwise tokenless lines still count but have no `#`
+physical code lines use `:line:` with the one-based physical line number as
+the annotation value. Older code files may use `#` for the same purpose. Blank or otherwise tokenless lines still count but have no `:line:`
 interval. A completely tokenless file has no `:` object.
 
 To restrict ordinary objects to a source, use its filename as a feature:
@@ -94,10 +94,10 @@ Given any query `Q` that returns data, recover the source filename with:
 For example:
 
 ```text
-(<< // (>> /. (>> # hazel)))
+(<< // (>> /. (>> :line: hazel)))
 ```
 
-returns the source files containing code lines that match `hazel`. The `#`
+returns the source files containing code lines that match `hazel`. The `:line:`
 results themselves carry physical line-number values.
 
 ## Understand Derived Annotations

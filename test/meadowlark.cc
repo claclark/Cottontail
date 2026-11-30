@@ -14,6 +14,35 @@
 #include "meadowlark/tf-idf_stats.h"
 #include "src/cottontail.h"
 
+TEST(Meadowlark, ClassifyManagedFiles) {
+  using namespace cottontail::meadowlark;
+  auto check = [](const std::string &name, const std::string &bytes,
+                  InputType expected) {
+    std::ofstream(name, std::ios::binary) << bytes;
+    std::string error;
+    EXPECT_EQ(classify(name, &error), expected) << name;
+    EXPECT_EQ(error.empty(), expected != InputType::NONE) << name << " " << error;
+    std::filesystem::remove(name);
+  };
+  check("sample.JSONL", "{incomplete", InputType::JSONL);
+  check("sample.tsv", "one column", InputType::TSV);
+  check("sample.cc", "int value;", InputType::CODE);
+  check("sample.json", "{\n}", InputType::TEXT);
+  check("sample", "", InputType::TEXT);
+  check("sample.txt", std::string("a\0b", 3), InputType::TEXT);
+  check("sample.docx", "ordinary text", InputType::NONE);
+  check("sample.py", "%PDF-1.4", InputType::NONE);
+  check("sample.tsv", "\xed\xa0\x80", InputType::NONE);
+  std::string prefix(8190, 'a');
+  check("sample.txt", prefix + "\xf0\x9f\x80\x80", InputType::TEXT);
+  check("sample.txt", prefix + "\xf0\xff", InputType::NONE);
+  std::string error;
+  EXPECT_EQ(classify("absent.PDF", &error), InputType::NONE);
+  EXPECT_NE(error.find(".pdf"), std::string::npos) << error;
+  EXPECT_EQ(classify("absent.txt", &error), InputType::NONE);
+  EXPECT_NE(error.find("Cannot open"), std::string::npos) << error;
+}
+
 TEST(Meadowlark, JSONMetadata) {
   const std::string path = "test/books.json";
   std::string error;
@@ -301,7 +330,7 @@ TEST(Meadowlark, CodeLinesCarryPhysicalLineNumbers) {
   ASSERT_NE(p, cottontail::maxfinity);
 
   std::shared_ptr<cottontail::Hopper> lines =
-      warren->idx()->hopper(warren->featurizer()->featurize("#"));
+      warren->idx()->hopper(warren->featurizer()->featurize(":line:"));
   ASSERT_NE(lines, nullptr);
   cottontail::addr line_number;
   lines->tau(cottontail::minfinity + 1, &p, &q, &line_number);
@@ -318,7 +347,7 @@ TEST(Meadowlark, CodeLinesCarryPhysicalLineNumbers) {
   EXPECT_EQ(p, cottontail::maxfinity);
 
   std::unique_ptr<cottontail::Hopper> source =
-      warren->hopper_from_gcl("(<< // (>> /. #))", &error);
+      warren->hopper_from_gcl("(<< // (>> /. :line:))", &error);
   ASSERT_NE(source, nullptr) << error;
   source->tau(cottontail::minfinity + 1, &p, &q);
   ASSERT_NE(p, cottontail::maxfinity);
@@ -584,7 +613,7 @@ TEST(Meadowlark, EraseFileByPath) {
 
   warren->start();
   expect_hits(path, 0);
-  expect_hits("#", 0);
+  expect_hits(":line:", 0);
   expect_hits("tf-idf:both:tf:alpha", 0);
   expect_hits("tf-idf:both:total:items", 1);
   for (const std::string feature : {"/", "//", "/.", ":"}) {
