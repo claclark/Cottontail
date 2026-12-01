@@ -221,6 +221,12 @@ cc_binary(
 )
 
 cc_binary(
+    name = "tagging-demo",
+    srcs = ["tagging-demo.cc"],
+    deps = ["//src:cottontail"],
+)
+
+cc_binary(
     name = "tf-df",
     srcs = [
       "tf-df.cc",

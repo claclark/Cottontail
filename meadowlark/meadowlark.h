@@ -43,6 +43,9 @@ bool already_appended(std::shared_ptr<Warren> warren,
                       std::string *error = nullptr);
 bool erase(std::shared_ptr<Warren> warren, const std::string &filename,
            std::string *error = nullptr);
+// Append one JSON value under #tag. A first use also publishes its example at #.
+bool tag(std::shared_ptr<Warren> warren, const std::string &tag,
+         const std::string &json, std::string *error = nullptr);
 bool append_tsv(std::shared_ptr<Warren> warren, const std::string &filename,
                 std::string *error = nullptr, bool header = false,
                 std::string separator = "\t", size_t threads = 0);

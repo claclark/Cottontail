@@ -2,10 +2,12 @@
 #define COTTONTAIL_MEADOWLARK_METADATA_H_
 
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace cottontail {
+class Warren;
 namespace meadowlark {
 
 struct ForagerMetadata {
@@ -21,6 +23,9 @@ struct ForagerMetadata {
 std::string json_metadata(const std::string &file);
 std::string text_metadata(const std::string &file);
 std::string code_metadata(const std::string &file);
+bool append_tagged_json(std::shared_ptr<Warren> warren, const std::string &tag,
+                        const std::string &value, bool first,
+                        std::string *error = nullptr);
 std::string tsv_metadata(const std::string &file,
                          const std::string &separator, bool header,
                          const std::vector<std::string> &headings,

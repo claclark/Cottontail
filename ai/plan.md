@@ -34,15 +34,8 @@ An independent watchdog could periodically run `git pull --ff-only` in a
 GitHub checkout. Meadowlark excludes `.git` from indexing. Keep `.meadow/`
 out of version control.
 
-5. **Tagged JSON.** `append_tagged(tag, json, ...)` stores an object directly
-   in the meadow under a feature such as `#claim`, without a filesystem file.
-   On first use, store an `@` record with the tag name and the first object's
-   shape in the same transaction. Later objects can have different shapes.
-   The intended discovery query is `#` for tag descriptions and `#claim` for
-   the objects carrying that tag. A feature count may suffice to detect first
-   use. Work out how to distinguish a known tag with no remaining objects.
-   Legacy code files can still carry bare `#` line annotations. Current code
-   appends use `:line:`.
+Move ranking onto the server so a remote BM25 request can execute against
+local hoppers. The existing Warren operations remain available to clients.
 
 ### Python workflow
 

@@ -1435,3 +1435,12 @@
 - Added Warren's consolidation predicate and Meadowlark's five-minute idle
   shutdown. Added regression coverage for connections, monitor activity, and
   consolidation finishing after the idle deadline. All 69 targets compiled.
+
+2026-12-01T01:04:45Z
+- Added transactional tagged JSON appends and first-use examples discoverable
+  with `#`. Added local and remote regression cases and documented the ledger.
+  All 69 targets compiled. Runtime tests are pending.
+
+2026-12-01T15:58:28Z
+- Added and compiled `//apps:tagging-demo`, which appends one observatory
+  night of sky observations, lost property, and shift notes to an existing meadow.

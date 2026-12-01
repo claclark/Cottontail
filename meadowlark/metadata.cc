@@ -53,6 +53,30 @@ std::string code_metadata(const std::string &file) {
   return file_metadata("code", file);
 }
 
+bool append_tagged_json(std::shared_ptr<Warren> warren, const std::string &tag,
+                        const std::string &value, bool first,
+                        std::string *error) {
+  if (value.find('\0') != std::string::npos) {
+    safe_error(error) = "Unexpected NUL byte in JSON";
+    return false;
+  }
+  addr p, q;
+  try {
+    if (!json_append(value, warren, &p, &q, tag, error))
+      return false;
+    if (!first)
+      return true;
+    json metadata = {
+        {"type", "tag"}, {"tag", tag}, {"example", json::parse(value)}};
+    return json_append(metadata.dump(), warren, &p, &q, "@", error) &&
+           warren->annotator()->annotate(warren->featurizer()->featurize("#"),
+                                         p, q, error);
+  } catch (const json::exception &e) {
+    safe_error(error) = e.what();
+    return false;
+  }
+}
+
 std::string tsv_metadata(const std::string &file,
                          const std::string &separator, bool header,
                          const std::vector<std::string> &headings,

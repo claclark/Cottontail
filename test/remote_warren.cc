@@ -21,6 +21,7 @@
 #include "meadowlark/server.h"
 #include "meadowlark/server_activity.h"
 #include "src/dna.h"
+#include "src/json.h"
 #include "src/recipe.h"
 #include "src/wlock.h"
 
@@ -226,6 +227,34 @@ TEST(RemoteWarren, ServerIdlePolicy) {
   warren.merging = false;
   EXPECT_TRUE(activity.stop_if_idle(warren, now + 5min));
   EXPECT_FALSE(activity.begin_sync());
+}
+
+TEST(RemoteWarren, TaggedJSON) {
+  TestServer server;
+  ASSERT_TRUE(server.start());
+  std::string error;
+  auto writer = server.connect(&error);
+  ASSERT_NE(writer, nullptr) << error;
+  ASSERT_TRUE(cottontail::meadowlark::tag(writer, "note", R"({"text":"hello"})",
+                                        &error)) << error;
+  auto reader = server.connect(&error);
+  ASSERT_NE(reader, nullptr) << error;
+  reader->start();
+  for (const auto &feature : {"#note", "#"}) {
+    auto hopper = reader->hopper_from_gcl(feature, &error);
+    ASSERT_NE(hopper, nullptr) << error;
+    addr p, q;
+    hopper->tau(cottontail::minfinity + 1, &p, &q);
+    ASSERT_LT(p, maxfinity);
+    std::string external;
+    ASSERT_TRUE(cottontail::json_convert(reader->txt()->translate(p, q),
+                                         &external, &error)) << error;
+    json expected = {{"text", "hello"}};
+    if (std::string(feature) == "#")
+      expected = {{"type", "tag"}, {"tag", "#note"}, {"example", expected}};
+    EXPECT_EQ(json::parse(external), expected);
+  }
+  reader->end();
 }
 
 TEST(RemoteWarren, MonitorSyncsText) {

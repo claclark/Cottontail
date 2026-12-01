@@ -4,6 +4,14 @@ Record completed milestones here, with links to implementation notes and the
 verification performed. Keep upcoming work in [plan.md](plan.md) and dated
 activity in [log.md](log.md).
 
+## Tagged JSON
+
+`meadowlark::tag` appends a JSON value under a tag such as `#note`.
+The first entry and its discovery record commit together. Query `#` for
+examples and `#note` for entries. All 69 targets compiled, including local
+and remote regression cases. Runtime tests are pending. See the
+[tagged JSON conventions](meadowlark.md#tagged-json).
+
 ## Idle server lifecycle
 
 Meadowlark servers exit after five minutes without clients or monitor

@@ -231,6 +231,31 @@ bool erase(std::shared_ptr<Warren> warren, const std::string &filename,
   return success;
 }
 
+bool tag(std::shared_ptr<Warren> warren, const std::string &tag,
+         const std::string &json, std::string *error) {
+  if (tag.empty() || tag == "#") {
+    safe_error(error) = "Missing Meadowlark tag name";
+    return false;
+  }
+  std::string name = tag.front() == '#' ? tag : "#" + tag;
+  bool started = warren->started();
+  if (!started)
+    warren->start();
+  bool first = warren->idx()->count(warren->featurizer()->featurize(name)) == 0;
+  if (!started)
+    warren->end();
+
+  if (!warren->transaction(error))
+    return false;
+  if (!append_tagged_json(warren, name, json, first, error) ||
+      !warren->ready(error)) {
+    warren->abort();
+    return false;
+  }
+  warren->commit();
+  return true;
+}
+
 bool already_appended(std::shared_ptr<Warren> warren,
                       const std::string &filename, bool *appended,
                       std::string *error) {

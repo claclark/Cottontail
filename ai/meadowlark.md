@@ -1,6 +1,6 @@
 # Meadowlark Database Conventions
 
-Status date: 2026-11-27.
+Status date: 2026-12-01.
 
 This is the durable reference for Meadowlark's machine-facing structure,
 metadata, source provenance, and append invariants. Completed implementation
@@ -24,9 +24,9 @@ The basic discovery queries are:
 These return all metadata records, their explicit type values, and all
 canonical source filenames, respectively.
 
-Start with `@`. Each record is a typed JSON manifest describing either an input
-source or a derived annotation pass. Then use `/` to inventory the source
-files. A missing `type` is the one compatibility exception: it means
+Start with `@`. Each record describes an input source, a derived annotation
+pass, or a tag for directly appended JSON. Use `/` to inventory the source
+files and `#` to discover tags. For compatibility, a missing `type` means
 `"type":"forager"`.
 
 `ai/exploring-meadowlark.md` is a short, standalone exploration guide suitable
@@ -44,6 +44,8 @@ Ordinary words and names remain available to source data and applications.
 | Feature | Meaning |
 | --- | --- |
 | `@` | A complete metadata record. |
+| `#` | A tag discovery record, also annotated with `@`. |
+| `#name` | One JSON value appended under that tag. |
 | `/` | The canonical source filename and committed-source marker, written once for a file. |
 | `//` | A segment-local copy of a source filename. |
 | `/.` | A nonempty file-data segment containing a `//` filename and local data. |
@@ -96,10 +98,24 @@ Current types are:
 | `text` | One unstructured text object | `filename` |
 | `code` | One line-addressable source-code object | `filename` |
 | `forager` | A derived annotation definition or file completion | `name`, `tag`, plus `query` or `filename` |
+| `tag` | An example of a directly appended tagged value | `tag`, `example` |
 
 The type vocabulary is open. Consumers must discover it from the records they
 find rather than assume this table is permanently exhaustive. `type` names the
 kind of metadata record; it is not a separate generic action or verb field.
+
+## Tagged JSON
+
+`meadowlark::tag(warren, "note", json, error)` appends one JSON value under
+`#note`. Passing `"#note"` has the same effect. The entry belongs to the
+append-only ledger and has ordinary JSON field annotations. The `:` root
+and filename inventory belong to the file ingestion path.
+
+When the tag's count is zero in the read snapshot, the same transaction also
+writes a discovery record under both `#` and `@`, for example
+`{"type":"tag","tag":"#note","example":{"text":"hello"}}`. The example is
+the submitted value. Later entries can have any JSON shape. Writers that
+observe the same unused tag can each publish a discovery record.
 
 ## Internal JSON Text And Conversion
 

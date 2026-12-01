@@ -27,9 +27,16 @@ Known current types are:
 
 - `json`, `tsv`, `text`, and `code`: describe an ingested file.
 - `forager`: describes a derived annotation pass, such as TF-IDF statistics.
+- `tag` records give a tag name and an example JSON value.
 
 The type vocabulary can grow. Preserve and inspect unknown records rather than
 discarding them merely because their type is unfamiliar.
+
+Run `#` to discover tags. For instance, a record with `"tag":"#note"`
+and `"example":{"text":"hello"}` tells you to query `#note` for entries
+or `(<< :text: #note)` for their text fields. Each entry can have its own
+shape. In a meadow with historical code-line annotations, use `(<< # @)`
+to select just the discovery records.
 
 ## Inventory The Sources
 
@@ -85,7 +92,7 @@ containment query above returns only the individual data objects.
 
 ## Recover Provenance
 
-Given any query `Q` that returns data, recover the source filename with:
+Given a query `Q` that returns file data, recover the source filename with:
 
 ```text
 (<< // (>> /. Q))
@@ -142,7 +149,8 @@ For a fresh connection, use this order:
 5. Use no-filename forager definitions to discover ranking or
    derived-annotation views; treat filename-bearing records as completion
    provenance.
-6. For any result interval, use `(<< // (>> /. Q))` to identify its source.
+6. For file data, use `(<< // (>> /. Q))` to identify its source.
+7. Run `#` to find tagged JSON and use each record's `tag` to retrieve its entries.
 
 The complete format contract and compatibility rules are in
 `ai/meadowlark.md`.

@@ -43,6 +43,49 @@ TEST(Meadowlark, ClassifyManagedFiles) {
   EXPECT_NE(error.find("Cannot open"), std::string::npos) << error;
 }
 
+TEST(Meadowlark, TaggedJSON) {
+  using namespace cottontail;
+  std::string error;
+  auto warren = meadowlark::create_meadow("tagged.meadow", &error);
+  ASSERT_NE(warren, nullptr) << error;
+  EXPECT_FALSE(meadowlark::tag(warren, "", "null", &error));
+  EXPECT_FALSE(meadowlark::tag(warren, "#", "null", &error));
+  EXPECT_FALSE(meadowlark::tag(warren, "missing", "{", &error));
+  ASSERT_TRUE(meadowlark::tag(warren, "note", R"({"answer":42})", &error))
+      << error;
+  EXPECT_FALSE(meadowlark::tag(warren, "note", "1e9999", &error));
+  ASSERT_TRUE(meadowlark::tag(warren, "#note", "[false]", &error)) << error;
+
+  warren->start();
+  auto count = [&](const std::string &feature) {
+    return warren->idx()->count(warren->featurizer()->featurize(feature));
+  };
+  EXPECT_EQ(count("#note"), 2);
+  EXPECT_EQ(count("#missing"), 0);
+  EXPECT_EQ(count("#"), 1);
+  EXPECT_EQ(count("@"), 1);
+  EXPECT_EQ(count(":"), 0);
+  EXPECT_EQ(count("/"), 0);
+
+  // Both the discovery record and the entry have ordinary JSON fields.
+  for (auto query : {"(<< # @)", "(<< :example:answer: #)",
+                     "(<< :answer: #note)"}) {
+    auto hopper = warren->hopper_from_gcl(query, &error);
+    ASSERT_NE(hopper, nullptr) << error;
+    addr p, q;
+    hopper->tau(minfinity + 1, &p, &q);
+    EXPECT_LT(p, maxfinity) << query;
+  }
+  ASSERT_TRUE(meadowlark::tag(warren, "status", "null", &error)) << error;
+  EXPECT_TRUE(warren->started());
+  EXPECT_EQ(count("#status"), 0);
+  warren->end();
+  warren->start();
+  EXPECT_EQ(count("#"), 2);
+  EXPECT_EQ(count("#status"), 1);
+  warren->end();
+}
+
 TEST(Meadowlark, JSONMetadata) {
   const std::string path = "test/books.json";
   std::string error;
