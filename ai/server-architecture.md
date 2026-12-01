@@ -128,6 +128,20 @@ handles.
 
 ## Shutdown
 
+The server starts a five-minute idle clock at launch. An accepted client
+keeps the server alive through its handshake, session, and disconnect
+cleanup. The last disconnect restarts the clock. A monitoring server also
+restarts the clock when it pops a workspace path, including one it later
+skips. A waiting watcher can be idle. An in-progress sync must finish.
+
+After five quiet minutes, the listener exits when the local Warren reports
+`consolidated()`. It checks on a one-second listener timeout. Time spent
+merging counts toward the five minutes. Bigwig checks the shared Fluffle's
+merge worker count under its lock. Other Warren types, including RemoteWarren,
+inherit the default of true. This predicate can be called outside a snapshot.
+The next open of a configured burrow starts its server again. For a managed
+workspace the startup scan reconciles changes made during the downtime.
+
 The CLI exposes shutdown as `meadowlark --meadow BURROW --shutdown`.
 
 `meadowlark::shutdown(burrow)` succeeds when it can acquire and release

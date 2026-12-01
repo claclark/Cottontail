@@ -4,6 +4,14 @@ Record completed milestones here, with links to implementation notes and the
 verification performed. Keep upcoming work in [plan.md](plan.md) and dated
 activity in [log.md](log.md).
 
+## Idle server lifecycle
+
+Meadowlark servers exit after five minutes without clients or monitor
+updates once the local Warren's background merge workers have finished.
+Holding a client connection keeps the server available for workspace tools.
+All 69 targets compiled. Runtime regression tests are pending. See the
+[shutdown policy](server-architecture.md#shutdown).
+
 ## Managed file types and code lines
 
 Meadowlark classifies regular workspace files before selecting the existing

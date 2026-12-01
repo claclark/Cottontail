@@ -59,6 +59,7 @@ private:
   std::string recipe_() final;
   void start_() final;
   void end_() final;
+  bool consolidated_() final;
   bool set_parameter_(const std::string &key, const std::string &value,
                       std::string *error) final;
   bool get_parameter_(const std::string &key, std::string *value,

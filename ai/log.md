@@ -1430,3 +1430,8 @@
 2026-11-30T21:27:57Z
 - Made every NONE classification report its reason and routed skipped files
   through the monitor log. Updated the classifier regression expectations.
+
+2026-11-30T23:32:34Z
+- Added Warren's consolidation predicate and Meadowlark's five-minute idle
+  shutdown. Added regression coverage for connections, monitor activity, and
+  consolidation finishing after the idle deadline. All 69 targets compiled.

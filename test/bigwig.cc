@@ -404,6 +404,7 @@ TEST(Bigwig, Basic) {
         cottontail::Bigwig::make_in_memory("tokenizer:name:ascii", &error);
     ASSERT_NE(bigwig, nullptr) << error;
     EXPECT_EQ(bigwig->working(), nullptr);
+    EXPECT_TRUE(bigwig->consolidated());
     EXPECT_EQ(bigwig->tokenizer()->name(), "ascii");
     ASSERT_NO_FATAL_FAILURE(basic(merge, bigwig));
   }

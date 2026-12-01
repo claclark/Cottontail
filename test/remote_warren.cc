@@ -19,6 +19,7 @@
 #include "meadowlark/meadowlark.h"
 #include "meadowlark/remote_protocol.h"
 #include "meadowlark/server.h"
+#include "meadowlark/server_activity.h"
 #include "src/dna.h"
 #include "src/recipe.h"
 #include "src/wlock.h"
@@ -189,6 +190,44 @@ void check_wire_lifecycle(const std::string &path) {
 
 } // namespace
 
+TEST(RemoteWarren, ServerIdlePolicy) {
+  using namespace std::chrono_literals;
+  using cottontail::meadowlark::ServerActivity;
+  class TestWarren final : public cottontail::Warren {
+  public:
+    TestWarren() : Warren(nullptr, nullptr, nullptr, nullptr, nullptr) {}
+    bool merging = false;
+  private:
+    bool consolidated_() final { return !merging; }
+    bool get_parameter_(const std::string &, std::string *, std::string *) final {
+      return false;
+    }
+    bool set_parameter_(const std::string &, const std::string &,
+                        std::string *) final { return false; }
+  } warren;
+
+  ServerActivity activity;
+  auto now = ServerActivity::Clock::now();
+  EXPECT_FALSE(activity.stop_if_idle(warren, now));
+  activity.connected();
+  activity.connected();
+  activity.disconnected();
+  EXPECT_FALSE(activity.stop_if_idle(warren, now + 10min));
+  activity.disconnected();
+  EXPECT_FALSE(activity.stop_if_idle(warren, now + 4min));
+
+  ASSERT_TRUE(activity.begin_sync());
+  now = ServerActivity::Clock::now();
+  EXPECT_FALSE(activity.stop_if_idle(warren, now + 10min));
+  activity.end_sync();
+  EXPECT_FALSE(activity.stop_if_idle(warren, now + 4min));
+  warren.merging = true;
+  EXPECT_FALSE(activity.stop_if_idle(warren, now + 5min));
+  warren.merging = false;
+  EXPECT_TRUE(activity.stop_if_idle(warren, now + 5min));
+  EXPECT_FALSE(activity.begin_sync());
+}
+
 TEST(RemoteWarren, MonitorSyncsText) {
   using namespace std::chrono_literals;
   TestServer server;
@@ -350,6 +389,7 @@ TEST(RemoteWarren, SessionsAndDisconnect) {
 
   server.stop();
   addr cached_p, cached_q;
+  EXPECT_TRUE(writer->consolidated());
   packed->tau(0, &cached_p, &cached_q);
   EXPECT_EQ(cached_p, p);
   EXPECT_EQ(cached_q, q);

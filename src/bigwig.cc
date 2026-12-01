@@ -1737,6 +1737,11 @@ void merge_worker(std::shared_ptr<Fluffle> fluffle) {
 }
 } // namespace
 
+bool Bigwig::consolidated_() {
+  std::lock_guard<std::mutex> lock(fluffle_->lock);
+  return fluffle_->workers == 0;
+}
+
 void Bigwig::try_merge() {
   std::lock_guard<std::mutex> _(fluffle_->lock);
   if (fluffle_parameter_enabled(fluffle_, "merge") &&

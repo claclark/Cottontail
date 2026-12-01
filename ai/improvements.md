@@ -30,6 +30,11 @@ The directory-locking checkpoint is also in [completed.md](completed.md#director
 - Consider Unix-domain peer credentials for checking burrow access on
   local RPC connections.
 
+## Meadowlark server lifetime
+
+- Consider an explicit keepalive option for users who want an idle server
+  to keep watching a workspace after its last client disconnects.
+
 ## Warren Memory Trimming
 
 - Long-running services over large ClimbMix indexes need a way to release

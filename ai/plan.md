@@ -43,13 +43,6 @@ out of version control.
    use. Work out how to distinguish a known tag with no remaining objects.
    Legacy code files can still carry bare `#` line annotations. Current code
    appends use `:line:`.
-6. **Idle server lifecycle.** Explore trimming memory while the watcher stays
-   active, or letting the server exit after the last client leaves and full
-   consolidation finishes. Python's next open can launch the configured server,
-   with startup sync covering changes made while it was stopped. A proposed
-   flag on open would convey the caller's preference to a new or running
-   server. Delivery of that preference and behavior with multiple clients
-   remain open.
 
 ### Python workflow
 

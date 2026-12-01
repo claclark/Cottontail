@@ -10,6 +10,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <iomanip>
 #include <iostream>
@@ -35,6 +36,7 @@
 
 #include "meadowlark/meadowlark.h"
 #include "meadowlark/remote_protocol.h"
+#include "meadowlark/server_activity.h"
 #include "monitor/monitor.h"
 #include "src/core.h"
 #include "src/dna.h"
@@ -495,15 +497,16 @@ bool sync_file(std::shared_ptr<Warren> warren, const std::string &filename,
 }
 
 void monitor_files(std::stop_token stop, std::shared_ptr<Monitor> monitor,
-                   std::shared_ptr<Warren> warren) {
+                   std::shared_ptr<Warren> warren, ServerActivity &activity) {
   std::stop_callback wake(stop, [&] { monitor->stop(); });
   while (!stop.stop_requested()) {
     std::string path = monitor->pop();
-    if (path.empty())
+    if (path.empty() || !activity.begin_sync())
       break;
     std::string error;
     if (!sync_file(warren, path, &error))
       std::cerr << "Meadowlark monitor: " << path << ": " << error << '\n';
+    activity.end_sync();
   }
 }
 
@@ -548,6 +551,7 @@ bool serve(int listener, std::shared_ptr<WLock> wlock,
   auto hello = std::make_shared<const json>(
       json{{"protocol", protocol}, {"version", version}, {"dna", std::move(dna)}});
   auto sessions = std::make_shared<Sessions>();
+  auto activity = std::make_shared<ServerActivity>();
   auto activation = std::async(std::launch::async, [wlock]() {
     Activation result;
     result.warren = Warren::local(wlock, &result.error);
@@ -572,13 +576,22 @@ bool serve(int listener, std::shared_ptr<WLock> wlock,
         monitor = workspace_monitor(writer, burrow, error);
         if (!monitor)
           return false;
-        worker = std::jthread(monitor_files, monitor, writer);
+        worker =
+            std::jthread(monitor_files, monitor, writer, std::ref(*activity));
       }
       std::cerr << "Meadowlark Warren ready\n";
     }
     pollfd event{listener, POLLIN, 0};
-    int ready = poll(&event, 1, warren == nullptr ? 250 : -1);
-    if (ready == 0 || (ready < 0 && errno == EINTR))
+    int ready = poll(&event, 1, warren == nullptr ? 250 : 1000);
+    if (ready == 0) {
+      if (warren &&
+          activity->stop_if_idle(*warren, ServerActivity::Clock::now())) {
+        std::cerr << "Meadowlark server exiting after five idle minutes\n";
+        return true;
+      }
+      continue;
+    }
+    if (ready < 0 && errno == EINTR)
       continue;
     if (ready < 0 || !(event.revents & POLLIN)) {
       safe_error(error) = "Meadowlark listener failed";
@@ -592,8 +605,12 @@ bool serve(int listener, std::shared_ptr<WLock> wlock,
                           std::string(std::strerror(errno));
       return false;
     }
-    std::thread(serve_rpc, std::move(client), activation, hello, sessions)
-        .detach();
+    activity->connected();
+    std::thread([client = std::move(client), activation, hello, sessions,
+                 activity]() mutable {
+      serve_rpc(std::move(client), activation, hello, sessions);
+      activity->disconnected();
+    }).detach();
   }
 }
 

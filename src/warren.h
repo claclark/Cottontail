@@ -61,6 +61,8 @@ public:
     }
   }
   inline bool started() { return started_; }
+  // True when keeping this Warren open will do no more background merge work.
+  inline bool consolidated() { return consolidated_(); }
   inline std::shared_ptr<Working> working() { return working_; };
   inline std::shared_ptr<Featurizer> featurizer() { return featurizer_; };
   inline std::shared_ptr<Tokenizer> tokenizer() { return tokenizer_; };
@@ -138,6 +140,7 @@ private:
   }
   virtual void start_(){};
   virtual void end_(){};
+  virtual bool consolidated_() { return true; }
   virtual void trim_memory_(){};
   virtual bool set_parameter_(const std::string &key, const std::string &value,
                               std::string *error) = 0;
