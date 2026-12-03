@@ -1,7 +1,7 @@
 # Meadowlark Server Protocol
 
-Version 0 of the Meadowlark protocol carries Warren calls between a
-`ClientWarren` and its server session. The companion architecture document
+Version 0 of the Meadowlark protocol carries Warren and Meadow calls on
+the same server session. The companion architecture document
 covers startup, ownership, and concurrency. [Server architecture](server-architecture.md)
 
 ## Connection and greeting
@@ -127,6 +127,42 @@ An append returns the addresses reported by the appender, including `q < p`
 when it accepts text that contributes no tokens. Erasure is a method on
 `annotator`, as in the local API. Stemmer, default-container and parameter
 methods, `trim_memory`, and `clone` are outside the request set.
+
+## Meadow operations
+
+Each `meadow` request runs against the session's Warren. The server replies
+once the operation finishes.
+
+| Method | Arguments | Success result |
+| --- | --- | --- |
+| `tag` | `tag`, `json` (a string containing one JSON value) | `true` |
+| `forage` | `filenames` (array of selector strings), `query`, `name`, `tag`, optional `parameters` and `threads` | `true` |
+| `rank` | `query`, `tag`, `pipeline` (strings) | Array of hits in pipeline order |
+
+Foraging uses the current file inventory. An empty selector array applies
+the forager to all eligible files. Omit `parameters` to reuse an existing
+definition. Supply an object of string values, including `{}`, to create or
+check a definition. `threads` is a nonnegative integer and defaults to zero,
+which selects the normal worker count.
+
+The server builds the pipeline with the TF-IDF statistics selected by `tag`.
+An empty tag selects the default layer. Pipeline stages and numeric parameters
+use the same syntax as `apps/rank`. This request uses the `paint` BM25 layer.
+
+```json
+{"component":"meadow","method":"rank","query":"cobalt glass","tag":"paint","pipeline":"bm25:depth=10 stop stem bm25"}
+```
+
+Between `warren.start` and `warren.end`, the session reuses the ranker for
+each query with the same tag and exact pipeline string. Changing either
+discards the previous ranker. Ending the snapshot or closing the connection
+releases it. A standalone request takes a snapshot for that request only.
+
+Each hit has `p`, `q`, `container_p`,
+and `container_q` encoded as address strings. Its `score` is the signed
+decimal string for the score's `fval2addr` bits, including zero. An empty
+result array is a successful search with zero hits. Missing statistics or
+an unrecognized pipeline stage produce an error reply.
 
 ## Addresses and annotation values
 

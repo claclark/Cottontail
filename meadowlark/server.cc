@@ -15,6 +15,7 @@
 #include <iomanip>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -34,7 +35,9 @@
 #include <wordexp.h>
 #endif
 
+#include "meadowlark/meadow.h"
 #include "meadowlark/meadowlark.h"
+#include "meadowlark/ranking_cache.h"
 #include "meadowlark/remote_protocol.h"
 #include "meadowlark/server_activity.h"
 #include "monitor/monitor.h"
@@ -144,6 +147,7 @@ public:
       return;
     warren_->abort();
     hoppers_.clear();
+    ranking_.clear();
     warren_->end();
     warren_.reset();
   }
@@ -164,6 +168,8 @@ public:
       return failure("Expected component and method");
     if (*component == "warren")
       return warren_request(*method, request);
+    if (*component == "meadow")
+      return meadow_request(*method, request);
     if (*component == "featurizer")
       return featurizer_request(*method, request);
     if (*component == "hopper")
@@ -180,6 +186,75 @@ public:
   }
 
 private:
+  json meadow_request(const std::string &method, const json &request) {
+    std::string error;
+    auto meadow = Meadow::make(warren_, &error);
+    if (!meadow)
+      return failure(error);
+    auto tag = string_field(request, "tag");
+    if (!tag)
+      return failure("Expected a Meadowlark tag");
+    if (method == "tag") {
+      auto value = string_field(request, "json");
+      if (!value)
+        return failure("Expected JSON text");
+      return outcome(meadow->tag(*tag, *value, &error), error);
+    }
+    auto query = string_field(request, "query");
+    if (!query)
+      return failure("Expected a Meadowlark query");
+    if (method == "rank") {
+      auto pipeline = string_field(request, "pipeline");
+      if (!pipeline)
+        return failure("Expected a ranking pipeline");
+      auto ranking = ranking_.rank(warren_, *query, *tag, *pipeline, &error);
+      if (!error.empty())
+        return failure(error);
+      json hits = json::array();
+      for (const auto &hit : ranking)
+        hits.push_back({{"p", std::to_string(hit.p())},
+                        {"q", std::to_string(hit.q())},
+                        {"container_p", std::to_string(hit.container_p())},
+                        {"container_q", std::to_string(hit.container_q())},
+                        {"score", std::to_string(fval2addr(hit.score()))}});
+      return result(std::move(hits));
+    }
+    if (method == "forage") {
+      auto parameters = request.find("parameters");
+      if (parameters != request.end() && !parameters->is_object())
+        return failure("Expected a parameter map");
+      auto name = string_field(request, "name");
+      auto files = request.find("filenames");
+      if (!name || files == request.end() || !files->is_array())
+        return failure("Expected a forager name and an array of filenames");
+      std::vector<std::string> filenames;
+      for (const auto &file : *files) {
+        if (!file.is_string())
+          return failure("Expected a filename string");
+        filenames.push_back(file.get<std::string>());
+      }
+      size_t threads = 0;
+      if (auto count = request.find("threads"); count != request.end()) {
+        if (!count->is_number_unsigned() ||
+            count->get<uint64_t>() > std::numeric_limits<size_t>::max())
+          return failure("Invalid forager thread count");
+        threads = count->get<size_t>();
+      }
+      if (parameters == request.end())
+        return outcome(meadow->forage(filenames, *query, *name, *tag, &error,
+                                      threads), error);
+      std::map<std::string, std::string> options;
+      for (const auto &[key, value] : parameters->items()) {
+        if (!value.is_string())
+          return failure("Expected a string forager parameter: " + key);
+        options[key] = value.get<std::string>();
+      }
+      return outcome(meadow->forage(filenames, *query, *name, *tag, options,
+                                    &error, threads), error);
+    }
+    return failure("Unknown Meadow method");
+  }
+
   json add_hopper(std::unique_ptr<Hopper> hopper, const std::string &error) {
     if (hopper == nullptr)
       return outcome(false, error);
@@ -198,6 +273,7 @@ private:
       return result(true);
     }
     if (method == "end") {
+      ranking_.clear();
       warren_->end();
       return result(true);
     }
@@ -359,6 +435,7 @@ private:
   std::map<std::string, std::unique_ptr<Hopper>> hoppers_;
   size_t next_hopper_ = 1;
   EmptyHopper empty_;
+  RankingCache ranking_;
   bool readied_ = false;
   bool vote_ = false;
 };

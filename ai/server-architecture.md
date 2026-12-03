@@ -90,6 +90,30 @@ work belongs on the server.
 
 ## Connection and hopper ownership
 
+`Meadow::make(warren, error)`, declared in `meadowlark/meadow.h`,
+wraps an open Meadowlark Warren. Its
+`warren()` accessor returns that same object for direct queries and
+translation. Its `tag`, `forage`, and `rank` methods run locally or send
+one request through the existing RemoteWarren connection.
+
+`rank(query, tag, pipeline)` uses an active read snapshot if one exists and
+otherwise takes one for the duration of the call. Each server session holds
+one ranker for its active snapshot. It reuses that ranker across queries
+until the requested tag or pipeline changes, the snapshot ends, or the
+connection closes. Locally, each Meadow call builds a pipeline against the
+selected statistics. Local batch callers can hold a `Ranker` directly for
+the duration of their snapshot, as `trec()` does.
+
+The pipeline stages retain their local semantics. BM25 uses the supplied
+statistics. The legacy RSJ feedback stage obtains default statistics from
+the Warren, and LMD reads the Warren's TF annotations directly.
+
+Start the Warren before searching to translate returned hit intervals
+against the same snapshot. Foraging
+takes a fresh view of the file inventory and completion records. When the
+caller holds a read snapshot, foraging uses a clone and the caller can
+see the new annotations after ending and restarting its own snapshot.
+
 `Connection` owns the socket, frames messages, and records transport
 failure. Its mutex covers a full synchronous request and reply. The
 one-way hopper completion message uses the same mutex for its send. A

@@ -16,10 +16,12 @@
 
 #include "gtest/gtest.h"
 
+#include "meadowlark/meadow.h"
 #include "meadowlark/meadowlark.h"
 #include "meadowlark/remote_protocol.h"
 #include "meadowlark/server.h"
 #include "meadowlark/server_activity.h"
+#include "meadowlark/tf-idf_stats.h"
 #include "src/dna.h"
 #include "src/json.h"
 #include "src/recipe.h"
@@ -157,6 +159,10 @@ void check_wire_lifecycle(const std::string &path) {
   const json started = {{"component", "warren"}, {"method", "started"}};
   ASSERT_TRUE(exchange(started));
   EXPECT_EQ(reply, (json{{"response", false}}));
+  ASSERT_TRUE(exchange({{"component", "meadow"}, {"method", "forage"},
+                        {"query", ":"}, {"tag", ""}, {"name", "tf-idf"},
+                        {"filenames", json::array({42})}}));
+  EXPECT_TRUE(reply.contains("error")) << reply;
   ASSERT_TRUE(exchange({{"component", "warren"}, {"method", "start"}}));
   EXPECT_EQ(reply, (json{{"response", true}}));
   ASSERT_TRUE(exchange(started));
@@ -227,6 +233,113 @@ TEST(RemoteWarren, ServerIdlePolicy) {
   warren.merging = false;
   EXPECT_TRUE(activity.stop_if_idle(warren, now + 5min));
   EXPECT_FALSE(activity.begin_sync());
+}
+
+namespace {
+void check_meadow_operations(std::shared_ptr<cottontail::Warren> warren) {
+  using namespace cottontail;
+  using namespace cottontail::meadowlark;
+  std::string error;
+  auto meadow = Meadow::make(warren, &error);
+  ASSERT_NE(meadow, nullptr) << error;
+  EXPECT_EQ(meadow->warren(), warren);
+  ASSERT_TRUE(meadow->tag("note", R"({"text":"hello"})", &error)) << error;
+  size_t i = 0;
+  for (const auto &text : {"cobalt cobalt blue", "cobalt glass", "chalk",
+                           "charcoal", "ochre"}) {
+    std::string filename = "./sample-" + std::to_string(++i) + ".txt";
+    ASSERT_TRUE(append_text(warren, filename, text, &error)) << error;
+  }
+  const std::vector<std::string> files = {"./sample-*.txt"};
+  warren->start();
+  EXPECT_EQ(warren->idx()->count(warren->featurizer()->featurize("#note")), 1);
+  EXPECT_FALSE(meadow->forage(files, ":", "tf-idf", "paint", &error, 1));
+  std::map<std::string, std::string> options = {{"container", "/."}};
+  ASSERT_TRUE(meadow->forage(files, ":", "tf-idf", "paint", options, &error, 1))
+      << error;
+  EXPECT_TRUE(warren->started());
+  error.clear();
+  EXPECT_TRUE(meadow->rank("cobalt", "paint", "stem bm25", &error).empty());
+  EXPECT_FALSE(error.empty()); // The snapshot predates the forager definition.
+  warren->end();
+
+  ASSERT_TRUE(meadow->forage(files, ":", "tf-idf", "paint", &error, 1)) << error;
+  std::map<std::string, std::string> defaults;
+  ASSERT_TRUE(meadow->forage({}, ":", "null", "empty", defaults, &error, 1))
+      << error;
+  error.clear();
+  EXPECT_EQ(meadow->rank("cobalt", "paint", "stem bm25", &error).size(), 2u)
+      << error;
+  EXPECT_FALSE(warren->started());
+  warren->start();
+  auto stats = TfIdfStats::make("paint", warren, &error);
+  ASSERT_NE(stats, nullptr) << error;
+  const std::string pipeline = "bm25:depth=1 k1=0.75 b=0.25 stem bm25";
+  const std::map<std::string, fval> parameters = {
+      {"bm25:depth", 1}, {"k1", 0.75}, {"b", 0.25}};
+  // Both query words reach the same Porter feature and contribute weight.
+  const std::map<std::string, fval> weights = {{"porter:cobalt", 2.0}};
+  auto expected = bm25_ranking(stats, weights, parameters);
+  auto hits = meadow->rank("Cobalt cobalts", "paint", pipeline, &error);
+  ASSERT_EQ(expected.size(), 1u);
+  ASSERT_EQ(hits.size(), 1u) << error;
+  EXPECT_EQ(hits[0].p(), expected[0].p());
+  EXPECT_EQ(hits[0].q(), expected[0].q());
+  EXPECT_EQ(hits[0].container_p(), expected[0].container_p());
+  EXPECT_EQ(hits[0].container_q(), expected[0].container_q());
+  EXPECT_LT(hits[0].container_p(), hits[0].p());
+  EXPECT_EQ(hits[0].score(), expected[0].score());
+  EXPECT_TRUE(meadow->rank("absent", "paint", pipeline, &error).empty());
+  EXPECT_TRUE(error.empty()) << error;
+  EXPECT_EQ(meadow->rank("cobalt", "paint", "stop stem bm25", &error).size(), 2u)
+      << error;
+  EXPECT_TRUE(meadow->rank("cobalt", "missing", "stop stem bm25", &error).empty());
+  EXPECT_FALSE(error.empty());
+  error.clear();
+  EXPECT_TRUE(meadow->rank("cobalt", "paint", "bad-stage", &error).empty());
+  EXPECT_FALSE(error.empty());
+  error.clear();
+
+  if (warren->name() == "remote") {
+    // random:bm25 chooses parameters at construction. Reusing the ranker
+    // keeps them across requests, even with a different intervening query.
+    const std::string random = "random:bm25 stem bm25";
+    auto first = meadow->rank("cobalt", "paint", random, &error);
+    ASSERT_EQ(first.size(), 2u) << error;
+    EXPECT_EQ(meadow->rank("chalk", "paint", random, &error).size(), 1u);
+    auto again = meadow->rank("cobalt", "paint", random, &error);
+    ASSERT_EQ(again.size(), 2u) << error;
+    EXPECT_EQ(first.front().score(), again.front().score());
+  }
+  auto before = meadow->rank("cobalt", "paint", pipeline, &error);
+  ASSERT_EQ(before.size(), 1u) << error;
+  EXPECT_TRUE(warren->started());
+  warren->end();
+  ASSERT_TRUE(append_text(warren, "./sample-6.txt", "umber", &error)) << error;
+  ASSERT_TRUE(meadow->forage(files, ":", "tf-idf", "paint", &error, 1)) << error;
+  warren->start();
+  auto after = meadow->rank("cobalt", "paint", pipeline, &error);
+  ASSERT_EQ(after.size(), 1u) << error;
+  EXPECT_GT(after.front().score(), before.front().score());
+  warren->end();
+}
+} // namespace
+
+TEST(Meadow, LocalOperations) {
+  std::string error;
+  auto path = std::filesystem::path(testing::TempDir()) / "operations.meadow";
+  auto warren = cottontail::meadowlark::create_meadow(path.string(), &error);
+  ASSERT_NE(warren, nullptr) << error;
+  check_meadow_operations(warren);
+}
+
+TEST(Meadow, RemoteOperations) {
+  TestServer server;
+  ASSERT_TRUE(server.start());
+  std::string error;
+  auto warren = server.connect(&error);
+  ASSERT_NE(warren, nullptr) << error;
+  check_meadow_operations(warren);
 }
 
 TEST(RemoteWarren, TaggedJSON) {

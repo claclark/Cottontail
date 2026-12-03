@@ -1,8 +1,11 @@
 #ifndef COTTONTAIL_MEADOWLARK_REMOTE_PROTOCOL_H_
 #define COTTONTAIL_MEADOWLARK_REMOTE_PROTOCOL_H_
 
+#include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <sys/un.h>
 
@@ -37,6 +40,26 @@ private:
   int fd_;
   std::string pending_;
   size_t offset_ = 0;
+};
+
+class Connection {
+public:
+  Connection(std::unique_ptr<Socket> socket, std::string session)
+      : socket_(std::move(socket)), session_(std::move(session)) {}
+  const std::string &session() const { return session_; }
+  bool check(std::string *error);
+  json request(const char *component, const char *method, json arguments,
+               std::string *error = nullptr, const char *field = "response");
+  bool acknowledge(const char *component, const char *method, json arguments,
+                   std::string *error = nullptr);
+  void complete(const std::string &handle);
+
+private:
+  bool available(std::string *error);
+  void lost(std::string *error);
+  std::mutex mutex_;
+  std::unique_ptr<Socket> socket_;
+  const std::string session_;
 };
 
 const std::string *string_field(const json &object, const char *name);

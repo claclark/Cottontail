@@ -17,6 +17,7 @@ public:
                                             std::string *error = nullptr);
 
 private:
+  friend class Meadow;
   static std::shared_ptr<RemoteWarren>
   make(const std::string &path, const std::string &clone_of, std::string *error);
   RemoteWarren(const std::string &path,

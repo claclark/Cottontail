@@ -4,6 +4,16 @@ Record completed milestones here, with links to implementation notes and the
 verification performed. Keep upcoming work in [plan.md](plan.md) and dated
 activity in [log.md](log.md).
 
+## Local and remote Meadow operations
+
+`Meadow` exposes tagging, file-oriented foraging, ranking pipelines, and
+its underlying Warren. A remote query sends one request and returns ranked
+intervals and scores. The server reuses its ranker within an active snapshot
+while the tag and pipeline match. Regression cases cover pipeline switching,
+reuse across remote queries, and refreshed statistics. All 70 targets compiled.
+Runtime tests are
+pending. See the [Meadow protocol](server-protocol.md#meadow-operations).
+
 ## Tagged JSON
 
 `meadowlark::tag` appends a JSON value under a tag such as `#note`.

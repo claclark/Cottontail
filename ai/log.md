@@ -1444,3 +1444,22 @@
 2026-12-01T15:58:28Z
 - Added and compiled `//apps:tagging-demo`, which appends one observatory
   night of sky observations, lost property, and shift notes to an existing meadow.
+
+2026-12-01T20:22:01Z
+- Added Meadow methods for local and remote tagging, foraging, and BM25.
+  Added local and socket regression cases covering snapshots, stored forager
+  definitions, and BM25 result parity. Documented the three protocol methods.
+
+2026-12-01T20:29:45Z
+- Moved Meadow and its local and remote methods into `meadowlark/meadow.*`.
+  The static factory validates the Warren and sets up the shared connection.
+
+2026-12-01T21:21:12Z
+- Fixed Meadow BM25 query preparation after both new operation tests returned
+  zero hits on a Porter layer. Query terms now use the same tokenizer and
+  stemmer as the indexed terms. The regression checks repeated stem weights.
+
+2026-12-01T21:48:09Z
+- Replaced the Meadow BM25 request with `rank(query, tag, pipeline)`.
+  Each server session reuses one ranker in its active snapshot and drops it
+  on a pipeline or tag change, snapshot end, or disconnect.

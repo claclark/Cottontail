@@ -59,77 +59,64 @@ bool connect_local(int fd, const sockaddr_un &address) {
 
 namespace remote_protocol {
 
-class Connection {
-public:
-  Connection(std::unique_ptr<Socket> socket, std::string session)
-      : socket_(std::move(socket)), session_(std::move(session)) {}
+bool Connection::check(std::string *error) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return available(error);
+}
 
-  const std::string &session() const { return session_; }
-
-  bool check(std::string *error) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return available(error);
-  }
-
-  json request(const char *component, const char *method, json arguments,
-               std::string *error = nullptr, const char *field = "response") {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!available(error))
-      return {};
-    arguments["component"] = component;
-    arguments["method"] = method;
-    json reply;
-    try {
-      if (!socket_->write(arguments) || !socket_->read(&reply)) {
-        lost(error);
-        return {};
-      }
-    } catch (const json::type_error &) {
-      report_error(error, "Meadowlark request contains invalid UTF-8");
+json Connection::request(const char *component, const char *method,
+                         json arguments, std::string *error, const char *field) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (!available(error))
+    return {};
+  arguments["component"] = component;
+  arguments["method"] = method;
+  json reply;
+  try {
+    if (!socket_->write(arguments) || !socket_->read(&reply)) {
+      lost(error);
       return {};
     }
-    if (auto message = string_field(reply, "error")) {
-      report_error(error, *message);
-      return {};
-    }
-    auto result = reply.find(field);
-    if (result == reply.end()) {
-      report_error(error, "Invalid reply from Meadowlark server");
-      return {};
-    }
-    return std::move(*result);
+  } catch (const json::type_error &) {
+    report_error(error, "Meadowlark request contains invalid UTF-8");
+    return {};
   }
-
-  bool acknowledge(const char *component, const char *method, json arguments,
-                   std::string *error = nullptr) {
-    return request(component, method, std::move(arguments), error) == true;
+  if (auto message = string_field(reply, "error")) {
+    report_error(error, *message);
+    return {};
   }
-
-  void complete(const std::string &handle) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (socket_->fd() >= 0 && !socket_->write({{"component", "hopper"},
-                                               {"method", "complete"},
-                                               {"hopper", handle}}))
-      lost(nullptr);
+  auto result = reply.find(field);
+  if (result == reply.end()) {
+    report_error(error, "Invalid reply from Meadowlark server");
+    return {};
   }
+  return std::move(*result);
+}
 
-private:
-  bool available(std::string *error) {
-    if (socket_->fd() >= 0)
-      return true;
-    report_error(error, "Meadowlark server connection lost");
-    return false;
-  }
+bool Connection::acknowledge(const char *component, const char *method,
+                             json arguments, std::string *error) {
+  return request(component, method, std::move(arguments), error) == true;
+}
 
-  void lost(std::string *error) {
-    socket_->close();
-    report_error(error, "Meadowlark server connection lost");
-  }
+void Connection::complete(const std::string &handle) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (socket_->fd() >= 0 && !socket_->write({{"component", "hopper"},
+                                             {"method", "complete"},
+                                             {"hopper", handle}}))
+    lost(nullptr);
+}
 
-  std::mutex mutex_;
-  std::unique_ptr<Socket> socket_;
-  const std::string session_;
-};
+bool Connection::available(std::string *error) {
+  if (socket_->fd() >= 0)
+    return true;
+  report_error(error, "Meadowlark server connection lost");
+  return false;
+}
+
+void Connection::lost(std::string *error) {
+  socket_->close();
+  report_error(error, "Meadowlark server connection lost");
+}
 
 } // namespace remote_protocol
 

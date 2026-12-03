@@ -34,9 +34,6 @@ An independent watchdog could periodically run `git pull --ff-only` in a
 GitHub checkout. Meadowlark excludes `.git` from indexing. Keep `.meadow/`
 out of version control.
 
-Move ranking onto the server so a remote BM25 request can execute against
-local hoppers. The existing Warren operations remain available to clients.
-
 ### Python workflow
 
 The sibling `../Meadowlark` prototype binds the Warren query operations.
