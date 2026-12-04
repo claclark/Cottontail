@@ -93,7 +93,7 @@ work belongs on the server.
 `Meadow::make(warren, error)`, declared in `meadowlark/meadow.h`,
 wraps an open Meadowlark Warren. Its
 `warren()` accessor returns that same object for direct queries and
-translation. Its `tag`, `forage`, and `rank` methods run locally or send
+translation. Its `tag`, `forage`, `rank`, and `ssr` methods run locally or send
 one request through the existing RemoteWarren connection.
 
 `rank(query, tag, pipeline)` uses an active read snapshot if one exists and
@@ -103,6 +103,10 @@ until the requested tag or pipeline changes, the snapshot ends, or the
 connection closes. Locally, each Meadow call builds a pipeline against the
 selected statistics. Local batch callers can hold a `Ranker` directly for
 the duration of their snapshot, as `trec()` does.
+
+`ssr(query, container, depth)` uses the same snapshot lifetime and calls
+`ssr_ranking` directly on a single Warren. The `ssr(query, depth)` overload
+ranks Meadowlark data objects (`:`).
 
 The pipeline stages retain their local semantics. BM25 uses the supplied
 statistics. The legacy RSJ feedback stage obtains default statistics from

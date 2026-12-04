@@ -251,7 +251,20 @@ void check_meadow_operations(std::shared_ptr<cottontail::Warren> warren) {
     ASSERT_TRUE(append_text(warren, filename, text, &error)) << error;
   }
   const std::vector<std::string> files = {"./sample-*.txt"};
+  auto ssr_hits = meadow->ssr("cobalt", 1, &error);
+  ASSERT_EQ(ssr_hits.size(), 1u) << error;
+  EXPECT_FALSE(warren->started());
   warren->start();
+  auto direct = ssr_ranking(warren, "cobalt", ":", 2);
+  ASSERT_EQ(direct.size(), 2u);
+  EXPECT_EQ(ssr_hits.front().p(), direct.front().p());
+  EXPECT_EQ(ssr_hits.front().q(), direct.front().q());
+  EXPECT_EQ(ssr_hits.front().container_p(), direct.front().container_p());
+  EXPECT_EQ(ssr_hits.front().container_q(), direct.front().container_q());
+  EXPECT_EQ(ssr_hits.front().score(), direct.front().score());
+  EXPECT_TRUE(meadow->ssr("cobalt", "chalk", 2, &error).empty());
+  EXPECT_TRUE(error.empty()) << error;
+  EXPECT_TRUE(warren->started());
   EXPECT_EQ(warren->idx()->count(warren->featurizer()->featurize("#note")), 1);
   EXPECT_FALSE(meadow->forage(files, ":", "tf-idf", "paint", &error, 1));
   std::map<std::string, std::string> options = {{"container", "/."}};

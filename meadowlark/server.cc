@@ -136,6 +136,17 @@ json outcome(bool success, const std::string &error) {
                  : failure(error.empty() ? "Warren operation failed" : error);
 }
 
+json ranking_result(const std::vector<RankingResult> &ranking) {
+  json hits = json::array();
+  for (const auto &hit : ranking)
+    hits.push_back({{"p", std::to_string(hit.p())},
+                    {"q", std::to_string(hit.q())},
+                    {"container_p", std::to_string(hit.container_p())},
+                    {"container_q", std::to_string(hit.container_q())},
+                    {"score", std::to_string(fval2addr(hit.score()))}});
+  return result(std::move(hits));
+}
+
 class Session {
 public:
   explicit Session(std::shared_ptr<Warren> warren) : warren_(std::move(warren)) {}
@@ -191,6 +202,17 @@ private:
     auto meadow = Meadow::make(warren_, &error);
     if (!meadow)
       return failure(error);
+    if (method == "ssr") {
+      auto query = string_field(request, "query");
+      auto container = string_field(request, "container");
+      auto depth = request.find("depth");
+      if (!query || !container)
+        return failure("Expected an SSR query and container");
+      if (depth == request.end() || !depth->is_number_unsigned() ||
+          depth->get<uint64_t>() > std::numeric_limits<size_t>::max())
+        return failure("Invalid SSR depth");
+      return ranking_result(meadow->ssr(*query, *container, depth->get<size_t>()));
+    }
     auto tag = string_field(request, "tag");
     if (!tag)
       return failure("Expected a Meadowlark tag");
@@ -210,14 +232,7 @@ private:
       auto ranking = ranking_.rank(warren_, *query, *tag, *pipeline, &error);
       if (!error.empty())
         return failure(error);
-      json hits = json::array();
-      for (const auto &hit : ranking)
-        hits.push_back({{"p", std::to_string(hit.p())},
-                        {"q", std::to_string(hit.q())},
-                        {"container_p", std::to_string(hit.container_p())},
-                        {"container_q", std::to_string(hit.container_q())},
-                        {"score", std::to_string(fval2addr(hit.score()))}});
-      return result(std::move(hits));
+      return ranking_result(ranking);
     }
     if (method == "forage") {
       auto parameters = request.find("parameters");

@@ -37,6 +37,14 @@ public:
        const std::string &pipeline,
        std::string *error = nullptr);
 
+  std::vector<RankingResult> ssr(const std::string &query,
+                                 const std::string &container, size_t depth,
+                                 std::string *error = nullptr);
+  std::vector<RankingResult> ssr(const std::string &query, size_t depth,
+                                 std::string *error = nullptr) {
+    return ssr(query, ":", depth, error);
+  }
+
   Meadow(const Meadow &) = delete;
   Meadow &operator=(const Meadow &) = delete;
   Meadow(Meadow &&) = delete;
@@ -56,10 +64,6 @@ private:
                      const std::string &tag,
                      const std::map<std::string, std::string> *parameters,
                      std::string *error, size_t threads);
-  std::vector<RankingResult>
-  remote_rank(const std::string &query, const std::string &tag,
-              const std::string &pipeline,
-              std::string *error);
   std::shared_ptr<Warren> warren_;
   std::shared_ptr<remote_protocol::Connection> connection_;
 };

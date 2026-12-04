@@ -138,6 +138,7 @@ once the operation finishes.
 | `tag` | `tag`, `json` (a string containing one JSON value) | `true` |
 | `forage` | `filenames` (array of selector strings), `query`, `name`, `tag`, optional `parameters` and `threads` | `true` |
 | `rank` | `query`, `tag`, `pipeline` (strings) | Array of hits in pipeline order |
+| `ssr` | `query`, `container` (GCL strings), `depth` (nonnegative integer) | Array of up to `depth` shortest-substring ranking hits |
 
 Foraging uses the current file inventory. An empty selector array applies
 the forager to all eligible files. Omit `parameters` to reuse an existing
@@ -157,6 +158,10 @@ Between `warren.start` and `warren.end`, the session reuses the ranker for
 each query with the same tag and exact pipeline string. Changing either
 discards the previous ranker. Ending the snapshot or closing the connection
 releases it. A standalone request takes a snapshot for that request only.
+
+`ssr` calls `ssr_ranking` directly on the session's Warren, using the same
+snapshot lifetime. Meadow sends `:` when the caller omits the container.
+SSR can run on a meadow before it has any TF-IDF annotations.
 
 Each hit has `p`, `q`, `container_p`,
 and `container_q` encoded as address strings. Its `score` is the signed

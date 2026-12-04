@@ -14,6 +14,9 @@ reuse across remote queries, and refreshed statistics. All 70 targets compiled.
 Runtime tests are
 pending. See the [Meadow protocol](server-protocol.md#meadow-operations).
 
+Local and remote Meadows also support single-Warren shortest-substring
+ranking. The library, server, and local/remote regression target compiled.
+
 ## Tagged JSON
 
 `meadowlark::tag` appends a JSON value under a tag such as `#note`.

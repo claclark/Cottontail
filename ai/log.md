@@ -1463,3 +1463,11 @@
 - Replaced the Meadow BM25 request with `rank(query, tag, pipeline)`.
   Each server session reuses one ranker in its active snapshot and drops it
   on a pipeline or tag change, snapshot end, or disconnect.
+
+2026-12-04T13:22:36Z
+- Added local and server-side `Meadow::ssr` with an explicit container and
+  shared ranking reply format. Compiled the library, server, and regression
+  target. Regression execution is pending.
+
+2026-12-04T13:24:20Z
+- Added the Meadow SSR overload that defaults to data objects (`:`). The library, server, and regression target compiled.
