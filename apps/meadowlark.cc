@@ -14,7 +14,7 @@ void usage(std::string program_name) {
   std::cerr << "usage: " << program_name
             << " [--meadow meadow]"
             << " [--create|--recreate [ngram[:n]] [parameter:value ...]]"
-            << " [--tsv path...] [--jsonl|--json path...]"
+            << " [--tsv path...] [--jsonl path...] [--json path...]"
             << " [--text path...] [--code path...]...\n"
             << "       " << program_name << " --manage directory\n"
             << "       " << program_name
@@ -169,7 +169,8 @@ int main(int argc, char **argv) {
         usage(program_name);
         return 1;
       }
-      input_type = cottontail::meadowlark::InputType::JSONL;
+      input_type = argument == "--json" ? cottontail::meadowlark::InputType::JSON
+                                        : cottontail::meadowlark::InputType::JSONL;
       expecting_file = true;
     } else if (argument == "--text") {
       if (expecting_file) {

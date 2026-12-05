@@ -27,7 +27,7 @@ TEST(Meadowlark, ClassifyManagedFiles) {
   check("sample.JSONL", "{incomplete", InputType::JSONL);
   check("sample.tsv", "one column", InputType::TSV);
   check("sample.cc", "int value;", InputType::CODE);
-  check("sample.json", "{\n}", InputType::TEXT);
+  check("sample.JSON", "{\n}", InputType::JSON);
   check("sample", "", InputType::TEXT);
   check("sample.txt", std::string("a\0b", 3), InputType::TEXT);
   check("sample.docx", "ordinary text", InputType::NONE);
@@ -83,6 +83,50 @@ TEST(Meadowlark, TaggedJSON) {
   warren->start();
   EXPECT_EQ(count("#"), 2);
   EXPECT_EQ(count("#status"), 1);
+  warren->end();
+}
+
+TEST(Meadowlark, WholeJSONMatchesOneJSONLRecord) {
+  using namespace cottontail;
+  std::string error;
+  auto warren = meadowlark::create_meadow("whole-json.meadow", &error);
+  ASSERT_NE(warren, nullptr) << error;
+  std::ofstream("record.json") << "{\n  \"answer\": [true, null]\n}\n";
+  std::ofstream("record.jsonl") << "{\"answer\":[true,null]}\n";
+  ASSERT_TRUE(meadowlark::append_json(warren, "record.json", &error)) << error;
+  ASSERT_TRUE(meadowlark::append_jsonl(warren, "record.jsonl", &error, 1,
+                                       false)) << error;
+  for (const std::string &bad : std::vector<std::string>{
+           "", " \n", "{", "{}\n{}", "1e9999", std::string("{}\0x", 4)}) {
+    std::ofstream("record.json") << bad;
+    error.clear();
+    EXPECT_FALSE(meadowlark::append_json(warren, "record.json", &error));
+    EXPECT_FALSE(error.empty());
+  }
+  warren->start();
+  for (std::string query : {"/", "(>> @ (>> :type: \"json\"))", "(>> /. :)",
+                            "(<< // /.)", ":", ":answer:"}) {
+    std::string record;
+    for (std::string path : {"./record.json", "./record.jsonl"}) {
+      auto hits = warren->hopper_from_gcl("(<< " + query + " " + path + ")",
+                                          &error);
+      ASSERT_NE(hits, nullptr) << error;
+      addr p, q;
+      hits->tau(minfinity + 1, &p, &q);
+      ASSERT_NE(p, maxfinity) << query << " " << path;
+      if (query == ":" || query == ":answer:") {
+        std::string contents;
+        ASSERT_TRUE(json_convert(warren->txt()->translate(p, q), &contents,
+                                 &error)) << error;
+        if (path == "./record.json")
+          record = contents;
+        else
+          EXPECT_EQ(contents, record);
+      }
+      hits->tau(p + 1, &p, &q);
+      EXPECT_EQ(p, maxfinity) << query << " " << path;
+    }
+  }
   warren->end();
 }
 
@@ -519,15 +563,19 @@ TEST(Meadowlark, RestartRecognizesLegacyRawFilename) {
   warren->end();
 }
 
-TEST(Meadowlark, AppendPlanMixesTextAndCode) {
+TEST(Meadowlark, AppendPlanMixesFileTypes) {
   std::string error;
   std::shared_ptr<cottontail::Warren> warren =
       cottontail::meadowlark::create_meadow("append-plan.meadow", &error);
   ASSERT_NE(warren, nullptr) << error;
+  std::ofstream("array.json") << "[1,\n2,\n3]";
+  std::ofstream("scalar.json") << "false";
   std::vector<cottontail::meadowlark::InputFile> files = {
       {cottontail::meadowlark::InputType::TEXT, "test/sonnet0.txt"},
       {cottontail::meadowlark::InputType::JSONL, "test/books.json"},
       {cottontail::meadowlark::InputType::CODE, "test/code.txt"},
+      {cottontail::meadowlark::InputType::JSON, "array.json"},
+      {cottontail::meadowlark::InputType::JSON, "scalar.json"},
       {cottontail::meadowlark::InputType::TSV, "test/test.tsv"},
       {cottontail::meadowlark::InputType::TEXT, "test/sonnet1.txt"},
   };
@@ -550,6 +598,14 @@ TEST(Meadowlark, AppendPlanMixesTextAndCode) {
        p < cottontail::maxfinity; sources->tau(p + 1, &p, &q))
     count++;
   EXPECT_EQ(count, unique_files);
+  for (std::string path : {"./array.json", "./scalar.json"}) {
+    auto objects = warren->hopper_from_gcl("(<< : " + path + ")", &error);
+    ASSERT_NE(objects, nullptr) << error;
+    objects->tau(cottontail::minfinity + 1, &p, &q);
+    ASSERT_NE(p, cottontail::maxfinity) << path;
+    objects->tau(p + 1, &p, &q);
+    EXPECT_EQ(p, cottontail::maxfinity) << path;
+  }
   for (const std::string &type :
        std::vector<std::string>{"text", "json", "code", "tsv"}) {
     std::unique_ptr<cottontail::Hopper> metadata = warren->hopper_from_gcl(

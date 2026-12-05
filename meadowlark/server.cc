@@ -580,6 +580,8 @@ bool sync_file(std::shared_ptr<Warren> warren, const std::string &filename,
     return append_code(warren, filename, error);
   case InputType::JSONL:
     return append_jsonl(warren, filename, error, 0, false);
+  case InputType::JSON:
+    return append_json(warren, filename, error);
   case InputType::TSV:
     return append_tsv(warren, filename, error);
   case InputType::NONE:

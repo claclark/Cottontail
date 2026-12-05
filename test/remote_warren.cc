@@ -392,8 +392,8 @@ TEST(RemoteWarren, MonitorSyncsText) {
   ASSERT_NE(reader, nullptr) << error;
   auto directory = std::filesystem::path(server.meadow()).parent_path() / "sub";
   std::filesystem::create_directory(directory);
-  auto source = directory / "message.json";
-  const std::string name = "./sub/message.json";
+  auto source = directory / "message.txt";
+  const std::string name = "./sub/message.txt";
 
   auto wait_for = [&](const std::string &path, const std::string &expected) {
     auto deadline = std::chrono::steady_clock::now() + 12s;

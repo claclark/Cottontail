@@ -384,6 +384,37 @@ bool append_code(std::shared_ptr<Warren> warren, const std::string &filename,
   return finish(true);
 }
 
+bool append_json(std::shared_ptr<Warren> warren, const std::string &filename,
+                 std::string *error) {
+  assert(warren != nullptr);
+  auto contents = inhale(filename, error);
+  if (contents == nullptr)
+    return false;
+  warren->start();
+  if (!warren->transaction(error)) {
+    warren->end();
+    return false;
+  }
+  addr path_feature, segment_p, segment_q, p, q;
+  bool success =
+      append_source_metadata(warren, filename,
+                             json_metadata(normalized_path(filename)),
+                             &path_feature, error) &&
+      append_segment_name(warren->appender(), warren->annotator(),
+                          warren->featurizer(), filename, &segment_p,
+                          &segment_q, error) &&
+      json_append(*contents, warren, &p, &q, ":", error) &&
+      annotate_segment(warren, path_feature, segment_p, p <= q ? q : segment_q,
+                       p <= q, error) &&
+      warren->ready(error);
+  if (success)
+    warren->commit();
+  else
+    warren->abort();
+  warren->end();
+  return success;
+}
+
 bool append_jsonl(std::shared_ptr<Warren> warren, const std::string &filename,
                   std::string *error, size_t threads, bool verbose) {
   assert(warren != nullptr);
@@ -757,13 +788,17 @@ bool append_tsv(std::shared_ptr<Warren> warren, const std::string &filename,
 }
 
 namespace {
-bool valid_input_type(InputType type) {
-  return type == InputType::TSV || type == InputType::JSONL ||
-         type == InputType::TEXT || type == InputType::CODE;
-}
-
 bool text_or_code(InputType type) {
   return type == InputType::TEXT || type == InputType::CODE;
+}
+
+bool single_object_file(InputType type) {
+  return text_or_code(type) || type == InputType::JSON;
+}
+
+bool valid_input_type(InputType type) {
+  return single_object_file(type) || type == InputType::TSV ||
+         type == InputType::JSONL;
 }
 
 bool append_one(std::shared_ptr<Warren> warren, const InputFile &file,
@@ -773,6 +808,8 @@ bool append_one(std::shared_ptr<Warren> warren, const InputFile &file,
     return append_tsv(warren, file.filename, error, false, "\t", threads);
   case InputType::JSONL:
     return append_jsonl(warren, file.filename, error, threads, false);
+  case InputType::JSON:
+    return append_json(warren, file.filename, error);
   case InputType::TEXT:
     return append_text(warren, file.filename, error);
   case InputType::CODE:
@@ -817,7 +854,7 @@ bool append_all(std::shared_ptr<Warren> warren,
   for (size_t i = 0; i < files.size(); i++) {
     if (done[i])
       continue;
-    if (!text_or_code(files[i].type)) {
+    if (!single_object_file(files[i].type)) {
       if (verbose)
         std::cerr << "Appending " << files[i].filename << "\n" << std::flush;
       if (!append_one(warren, files[i], error, threads))
@@ -828,7 +865,7 @@ bool append_all(std::shared_ptr<Warren> warren,
 
     std::vector<size_t> work;
     for (size_t j = i; j < files.size(); j++)
-      if (!done[j] && text_or_code(files[j].type)) {
+      if (!done[j] && single_object_file(files[j].type)) {
         work.push_back(j);
         done[j] = true;
       }

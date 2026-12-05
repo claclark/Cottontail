@@ -98,6 +98,8 @@ InputType classify(const std::string &filename, std::string *error) {
   }
   if (extension == ".jsonl")
     return InputType::JSONL;
+  if (extension == ".json")
+    return InputType::JSON;
   if (extension == ".tsv")
     return InputType::TSV;
   static constexpr std::string_view code[] = {

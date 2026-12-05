@@ -162,9 +162,9 @@ in `filename`:
 }
 ```
 
-`text` and `code` use the same shape with their corresponding type. The JSON
-type describes the representation in the database; current JSON input happens
-to use JSON Lines framing, so the metadata type is `json`, not `jsonl`.
+`text` and `code` use the same shape with their corresponding type. Both
+whole-file JSON and JSON Lines publish `"type":"json"` because they produce
+the same structural annotations.
 
 The `filename` field is authoritative. Readers accept the historical spelling
 `file`; consumers should not guess a source's type from its extension.
@@ -343,18 +343,25 @@ string delimiters. `json_translate(...)` therefore displays a complete name as
 framing changes only the stored filename text; the filename feature remains the
 unquoted normalized path used in queries such as `(<< : src/foo.cc)`.
 
-JSONL and TSV may have several data segments because workers append coordinated
-transactions. Each nonempty worker has one filename-feature interval spanning
+A whole JSON file (`--json`) contains one JSON value. Its `/.` segment,
+single `:` data object, field annotations, and `"type":"json"` metadata
+follow the same conventions as a one-record JSONL file. Newlines are allowed
+within the document, and a top-level array is one data object.
+
+JSONL (`--jsonl`) and TSV may have several data segments because workers append
+in coordinated transactions. Each nonempty worker has one filename-feature interval spanning
 its local filename and data. Individual JSON records and TSV data rows receive
 `:`. A requested TSV header receives `::`. A token-bearing text or code file
 has one data segment.
 
-A zero-byte or otherwise tokenless source still publishes `/`, `@`, and a
+A zero-byte or otherwise tokenless text or code source still publishes `/`, `@`, and a
 local `//`, each covered by the pathname feature. It has no `/.` or `:`
 interval. Non-token text remains retrievable with the preceding filename token
 under the normal text-store translation rules. The canonical `/` marker is still written so restart cannot repeatedly
 retry a successfully processed empty or dust-only source. Zero-record JSONL and
-TSV sources write one local `//`, not one copy per idle worker.
+TSV sources write one local `//`, not one copy per idle worker. A whole JSON
+file must contain a value. Empty or malformed input fails the append and
+preserves any previously committed version.
 
 Useful provenance queries are:
 
@@ -403,7 +410,8 @@ thin command-line caller of this library operation. The durable invariant is:
 > and safely retries missing or interrupted sources.
 
 JSONL and TSV coordinate their source transaction and worker transactions.
-Text and code use one transaction per complete file. Direct calls to the four
+Whole JSON, text, and code use one transaction per complete file and share
+`append_all`'s pool of workers across files. Direct calls to the
 `append_*` adapters replace an existing file by erasing its owned intervals in
 the source transaction. File-specific forager completions are erased with the
 old data. A failure before

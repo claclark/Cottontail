@@ -56,10 +56,6 @@ std::string code_metadata(const std::string &file) {
 bool append_tagged_json(std::shared_ptr<Warren> warren, const std::string &tag,
                         const std::string &value, bool first,
                         std::string *error) {
-  if (value.find('\0') != std::string::npos) {
-    safe_error(error) = "Unexpected NUL byte in JSON";
-    return false;
-  }
   addr p, q;
   try {
     if (!json_append(value, warren, &p, &q, tag, error))

@@ -14,7 +14,7 @@ namespace meadowlark {
 
 extern const std::string DEFAULT_MEADOW;
 
-enum class InputType { NONE, TSV, JSONL, TEXT, CODE };
+enum class InputType { NONE, TSV, JSONL, TEXT, CODE, JSON };
 
 // Classify a regular file for managed ingestion. On NONE, report why in error.
 InputType classify(const std::string &filename, std::string *error = nullptr);
@@ -52,6 +52,8 @@ bool append_tsv(std::shared_ptr<Warren> warren, const std::string &filename,
 bool append_jsonl(std::shared_ptr<Warren> warren, const std::string &filename,
                   std::string *error = nullptr, size_t threads = 0,
                   bool verbose = true);
+bool append_json(std::shared_ptr<Warren> warren, const std::string &filename,
+                 std::string *error = nullptr);
 bool append_text(std::shared_ptr<Warren> warren, const std::string &filename,
                  std::string *error = nullptr);
 // Store supplied text under the given Meadowlark filename.

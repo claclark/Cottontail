@@ -16,8 +16,10 @@ you can see these and other plans developing in the [`ai/`](ai/) directory.
 
 This repository also includes an initial version of a metadata layer for
 Cottontail, called Meadowlark. Meadowlark provides a simple filesystem-like
-layer over Cottontail, directly supporting JSONL and TSV files with structural
-annotations, as well as content-oriented support for flat text files and code.
+layer over Cottontail, directly supporting JSON, JSONL, and TSV files with
+structural annotations, as well as flat text files and code. Use `--json` for
+one complete JSON value per file, including pretty-printed documents, and
+`--jsonl` for one value per line. Both expose the same JSON field queries.
 Meadowlark's metadata helps agents explore and understand previously unseen
 databases, with the long-term goal of establishing a universal standard for
 agentic stores.

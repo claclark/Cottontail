@@ -1471,3 +1471,8 @@
 
 2026-12-04T13:24:20Z
 - Added the Meadow SSR overload that defaults to data objects (`:`). The library, server, and regression target compiled.
+
+2026-12-05T16:17:06Z
+- Added whole-file JSON ingestion to the CLI, managed workspaces, and batch
+  appends. Added coverage for record layout and failed replacement. The app
+  and both affected regression targets compiled.

@@ -187,12 +187,16 @@ std::string sanitize(const std::string &s) {
 }
 
 bool parse_json(const std::string &s, json *j, std::string *error) {
+  if (s.find('\0') != std::string::npos) {
+    safe_error(error) = "Unexpected NUL byte in JSON";
+    return false;
+  }
   try {
     if (contains_utf8_noncharacters(s))
       *j = json::parse(sanitize(s));
     else
       *j = json::parse(s);
-  } catch (const json::parse_error &e) {
+  } catch (const json::exception &e) {
     safe_error(error) = "Cannot parse json: " + std::string(e.what());
     return false;
   }

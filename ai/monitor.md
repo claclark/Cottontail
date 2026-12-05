@@ -77,8 +77,9 @@ those cases it erases the indexed file. For a regular file, Meadowlark's
 check format signatures and consistency with UTF-8. The sample may end in
 the middle of a character. Embedded NUL is accepted.
 
-Among files that pass, the extension selects the ordinary JSONL, TSV, or
-code appender, with plain text as the default. Suffix matching ignores case.
+Among files that pass, `.json` selects one complete JSON value and `.jsonl`
+selects one value per line. TSV and code extensions select their respective
+appenders, with plain text as the default. Suffix matching ignores case.
 A skipped regular file leaves the index alone. The worker logs the path and
 reason for each skip, read error, or append error and continues. A failed
 replacement retains the previous committed version until a later sync succeeds.

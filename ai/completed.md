@@ -36,7 +36,7 @@ All 69 targets compiled. Runtime regression tests are pending. See the
 ## Managed file types and code lines
 
 Meadowlark classifies regular workspace files before selecting the existing
-text, code, JSONL, or TSV appender. Servers run in the meadow's parent so
+text, code, whole-file JSON, JSONL, or TSV appender. Servers run in the meadow's parent so
 the filename used to read each file also identifies it in the index.
 New code ingestions use `:line:` for physical line numbers. See
 [monitor.md](monitor.md) and [meadowlark.md](meadowlark.md).
