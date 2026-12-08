@@ -118,6 +118,13 @@ takes a fresh view of the file inventory and completion records. When the
 caller holds a read snapshot, foraging uses a clone and the caller can
 see the new annotations after ending and restarting its own snapshot.
 
+Each server has one mutex shared by its forage requests and its file
+monitor worker. A connection holds it for one complete forage. The monitor
+holds it while processing startup changes and draining ready file updates,
+then releases it before waiting for another path. A forage already in
+progress finishes before the monitor takes over. Tagging and searches
+run independently on other connections.
+
 `Connection` owns the socket, frames messages, and records transport
 failure. Its mutex covers a full synchronous request and reply. The
 one-way hopper completion message uses the same mutex for its send. A

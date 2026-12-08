@@ -1482,3 +1482,7 @@
   metadata. Batch append and managed startup now use the same freshness check.
   Added coverage for legacy records and for a foraged TSV across restart.
   All 70 Bazel targets compiled. Regression execution is pending.
+
+2026-12-08T05:49:33Z
+- Serialized server-side foraging and managed file updates with one mutex.
+  The monitor drains ready updates before releasing it. All 70 targets compiled.

@@ -34,13 +34,6 @@ An independent watchdog could periodically run `git pull --ff-only` in a
 GitHub checkout. Meadowlark excludes `.git` from indexing. Keep `.meadow/`
 out of version control.
 
-### Managed file tree
-
-After the file freshness check is in place, centralize file operations in the
-Meadowlark server. Serialize reindexing and foraging for the same path. When
-both requests are pending, reindex first so the forage annotates the current
-contents. Operations on different files can still run concurrently.
-
 ### Python workflow
 
 The sibling `../Meadowlark` prototype binds the Warren query operations.

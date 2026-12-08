@@ -4,6 +4,13 @@ Record completed milestones here, with links to implementation notes and the
 verification performed. Keep upcoming work in [plan.md](plan.md) and dated
 activity in [log.md](log.md).
 
+## Managed file updates and foraging
+
+The server serializes remote forage requests with managed file updates.
+Once the monitor acquires the mutex, it drains ready updates before
+releasing it. All 70 Bazel targets compiled. Regression tests are pending.
+See [server architecture](server-architecture.md).
+
 ## Local and remote Meadow operations
 
 `Meadow` exposes tagging, file-oriented foraging, ranking pipelines, and

@@ -171,7 +171,7 @@ public:
     return nullptr;
   }
 
-  json dispatch(const json &request) {
+  json dispatch(const json &request, std::mutex &major_update) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto component = string_field(request, "component");
     auto method = string_field(request, "method");
@@ -180,7 +180,7 @@ public:
     if (*component == "warren")
       return warren_request(*method, request);
     if (*component == "meadow")
-      return meadow_request(*method, request);
+      return meadow_request(*method, request, major_update);
     if (*component == "featurizer")
       return featurizer_request(*method, request);
     if (*component == "hopper")
@@ -197,7 +197,8 @@ public:
   }
 
 private:
-  json meadow_request(const std::string &method, const json &request) {
+  json meadow_request(const std::string &method, const json &request,
+                      std::mutex &major_update) {
     std::string error;
     auto meadow = Meadow::make(warren_, &error);
     if (!meadow)
@@ -255,6 +256,7 @@ private:
           return failure("Invalid forager thread count");
         threads = count->get<size_t>();
       }
+      std::lock_guard lock(major_update);
       if (parameters == request.end())
         return outcome(meadow->forage(filenames, *query, *name, *tag, &error,
                                       threads), error);
@@ -493,7 +495,7 @@ struct Activation {
 void serve_rpc(std::unique_ptr<Socket> client,
                std::shared_future<Activation> activation,
                std::shared_ptr<const json> hello,
-               std::shared_ptr<Sessions> sessions) {
+               std::shared_ptr<Sessions> sessions, std::mutex &major_update) {
   std::shared_ptr<Session> session;
   std::string session_id;
   try {
@@ -534,7 +536,7 @@ void serve_rpc(std::unique_ptr<Socket> client,
     greeting_reply["session"] = session_id;
     if (client->write(greeting_reply) && client->timeout(0)) {
       while (client->read(&request)) {
-        json reply = session->dispatch(request);
+        json reply = session->dispatch(request, major_update);
         if (reply.is_null())
           continue;
         try {
@@ -602,18 +604,29 @@ bool sync_file(std::shared_ptr<Warren> warren, const std::string &filename,
 
 void monitor_files(std::stop_token stop, std::shared_ptr<Monitor> monitor,
                    std::shared_ptr<Warren> warren, ServerActivity &activity,
-                   std::vector<std::string> changed) {
+                   std::vector<std::string> changed, std::mutex &major_update) {
   std::stop_callback wake(stop, [&] { monitor->stop(); });
   auto next = changed.begin();
+  auto next_path = [&] {
+    return next == changed.end() ? monitor->pop() : std::move(*next++);
+  };
   while (!stop.stop_requested()) {
-    std::string path =
-        next == changed.end() ? monitor->pop() : std::move(*next++);
-    if (path.empty() || !activity.begin_sync())
+    auto path = next_path();
+    if (path.empty())
       break;
-    std::string error;
-    if (!sync_file(warren, path, &error))
-      std::cerr << "Meadowlark monitor: " << path << ": " << error << '\n';
-    activity.end_sync();
+    std::lock_guard lock(major_update);
+    while (!stop.stop_requested()) {
+      if (!activity.begin_sync())
+        return;
+      std::string error;
+      if (!sync_file(warren, path, &error))
+        std::cerr << "Meadowlark monitor: " << path << ": " << error << '\n';
+      activity.end_sync();
+      // This worker is the sole consumer. Only pop under the lock for ready work.
+      if (next == changed.end() && monitor->first().empty())
+        break;
+      path = next_path();
+    }
   }
 }
 
@@ -674,6 +687,7 @@ bool serve(int listener, std::shared_ptr<WLock> wlock,
       json{{"protocol", protocol}, {"version", version}, {"dna", std::move(dna)}});
   auto sessions = std::make_shared<Sessions>();
   auto activity = std::make_shared<ServerActivity>();
+  auto major_update = std::make_shared<std::mutex>();
   auto activation = std::async(std::launch::async, [wlock]() {
     Activation result;
     result.warren = Warren::local(wlock, &result.error);
@@ -702,7 +716,8 @@ bool serve(int listener, std::shared_ptr<WLock> wlock,
         if (!monitor)
           return false;
         worker = std::jthread(monitor_files, monitor, writer,
-                              std::ref(*activity), std::move(changed));
+                              std::ref(*activity), std::move(changed),
+                              std::ref(*major_update));
       }
       std::cerr << "Meadowlark Warren ready\n";
     }
@@ -732,8 +747,8 @@ bool serve(int listener, std::shared_ptr<WLock> wlock,
     }
     activity->connected();
     std::thread([client = std::move(client), activation, hello, sessions,
-                 activity]() mutable {
-      serve_rpc(std::move(client), activation, hello, sessions);
+                 activity, major_update]() mutable {
+      serve_rpc(std::move(client), activation, hello, sessions, *major_update);
       activity->disconnected();
     }).detach();
   }
