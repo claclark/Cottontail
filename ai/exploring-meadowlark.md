@@ -65,6 +65,14 @@ show names with quotes and preserve leading `./` or `/`. The corresponding
 filename feature is still the unquoted normalized path. Historical databases
 may display their raw filename text without quotes.
 
+On a disk-backed source, inspect `(<< /#mtime ./collection.tsv)` and
+`(<< /#size ./collection.tsv)` using the actual indexed filename. Both
+queries return the canonical filename interval. Read its integer annotation
+value for the source mtime in nanoseconds since the Unix epoch or the size
+in bytes. The file's `@` record also presents these attributes as `mtime`
+(a decimal string) and `size`. Older entries and text supplied directly
+by a caller can lack both.
+
 ## Learn The Data Shape
 
 In Meadowlark, `:` marks a data object in a file and `@` marks a JSON metadata
@@ -72,6 +80,10 @@ record. JSON member and TSV column annotations use
 colon-path features. A TSV metadata record's `columns` array is the authoritative
 mapping from source columns to those features. If `header` is true, the header
 record itself uses `::`.
+
+Whole-file JSON and JSONL both report `"type":"json"`. A whole JSON file
+contributes one `:` object, even for a top-level array. JSONL contributes
+one `:` object per record.
 
 Token-bearing text and code files are each one `:` object. Token-bearing
 physical code lines use `:line:` with the one-based physical line number as

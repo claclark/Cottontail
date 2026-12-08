@@ -126,7 +126,7 @@ The directory-locking checkpoint is also in [completed.md](completed.md#director
 
 ## Restartable Builder for Static Shards
 
-- JSONL, TSV, text, and code now have the coordinated, restartable Meadowlark
+- Whole-file JSON, JSONL, TSV, text, and code have the restartable Meadowlark
   append lifecycle needed by an initial builder. Add a separately approved tool
   that greedily balances those supported input files across standalone Hazel
   shards. Any future input type must acquire the same lifecycle before the
@@ -178,10 +178,9 @@ follow-ups are:
   boundary stays clear.
 - `Working` still shells out to `/bin/mkdir -p` when creating a working
   directory, `/bin/rm -f` when removing stale `temp.*` files, and `/bin/ls` or
-  `/usr/bin/ls` when listing contents. The constructor commands now quote the
-  directory argument and use `--`; cleanup retains the unquoted `/temp.*`
-  suffix for glob expansion. The separate `ls(...)` command still uses an
-  unquoted path. If a concrete portability, correctness,
+  `/usr/bin/ls` when listing contents. All three commands quote the directory
+  argument and use `--`. Cleanup leaves the `/temp.*` suffix unquoted for
+  glob expansion. If a concrete portability, correctness,
   or error-reporting problem justifies changing this, replace those operations
   with C++17 `std::filesystem`; do not undertake the cleanup merely because the
   standard-library operation now exists.

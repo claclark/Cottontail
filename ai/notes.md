@@ -163,9 +163,13 @@
 - `meadowlark/meadowlark.*` owns Meadowlark creation and format-specific file
   ingestion; `meadowlark/metadata.*` owns typed metadata creation and forager
   metadata parsing.
+- `meadowlark/meadow.*` exposes tagging, foraging, pipeline ranking, and SSR
+  over a local or remote Warren. `Meadow::warren()` gives direct access to the
+  underlying index. See the [server architecture](server-architecture.md).
 - `meadowlark::append_all(...)`, declared in `meadowlark/meadowlark.h`, owns the
-  reusable typed input plan, duplicate preflight, and dispatch used by
-  `apps/meadowlark`.
+  typed input plan and dispatch used by `apps/meadowlark`. Batch append and
+  managed startup use `FileFreshness` to compare the source with the indexed
+  mtime and size. Foraging uses indexed filenames and completion records.
 - `meadowlark/forager.*`: transaction-neutral workers for pluggable annotation
   passes over file-scoped GCL query results.
 - Current foragers include `tf-idf_forager.*` and `null_forager.h`.
@@ -197,15 +201,19 @@
 ## CLI Surfaces
 
 - `apps/meadowlark.cc`: create, recreate, or open a meadow. The CLI parses
-  `--tsv`, `--jsonl`/`--json`, `--text`, and `--code` inputs and calls
+  `--tsv`, `--jsonl` (one value per line), `--json` (one whole value),
+  `--text`, and `--code` inputs and calls
   `meadowlark::append_all(...)` with the typed input list. Each path may be a
   regular file or a recursively walked directory; every discovered file keeps
   the type of its introducing option. With `--create` or `--recreate`,
   `parameter:value` assignments may precede the first input flag. The app
-  applies them through `set_parameter(...)` before ingestion.
+  applies them through `set_parameter(...)` before ingestion. For a managed
+  directory, `meadowlark --manage DIR` creates `DIR/.meadow` and starts
+  its monitoring server.
 - `apps/forage.cc`: run `query name[:tag] [file ...]`; supports `--key value`
   and `--key=value` parameters and passes file selectors to the shared
-  `forage_all(...)` library path.
+  `forage_all(...)` library path. Server clients use `Meadow::forage` to
+  run the whole operation on the server.
 - `apps/fluffy.cc`: interactive GCL query shell over a burrow or Hazel. The
   Bazel build also emits the professional command name `inspect` as a symlink
   to `fluffy`. It uses Linenoise for editing and session-only history; no
@@ -264,8 +272,10 @@
   consumers require no Boost installation or `/usr/local` include/link flags.
   It does not follow symlinked files or directories, including a symlink given
   as the top-level input path.
-- `test/BUILD` contains aggregate `//test:tests` and focused targets for
-  erasures, Hazel, the optimizer, NFA, cgrep and its CLI, and SPLADE and its CLI.
+- `test/BUILD` contains aggregate `//test:tests` and focused targets including
+  erasures, Hazel, the optimizer, NFA, cgrep, SPLADE, remote Warren sessions,
+  file watching, and the managed-workspace CLI. Monitor's ignore and queue
+  tests live under `monitor/`.
 - On 2026-08-23 the user reported that the complete regression suite and
   additional tests pass after the file-oriented forager and empty/tokenless
   Fiver work.

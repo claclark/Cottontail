@@ -1,6 +1,6 @@
 # Meadowlark Database Conventions
 
-Status date: 2026-12-01.
+Updated 2026-12-08.
 
 This is the durable reference for Meadowlark's machine-facing structure,
 metadata, source provenance, and append invariants. Completed implementation
@@ -472,8 +472,8 @@ to query older indices successfully.
 also clear an existing recognized burrow. Simple burrows are ineligible.
 Recreation takes the burrow lock, runs the usual `temp.*` cleanup, and checks
 the rest of the directory before deleting files. The checks reject
-subdirectories, non-regular entries, and
-read-only files. The lock and PID files stay in place. With no `--meadow`
+subdirectories, read-only files, and non-regular entries except the reserved
+`meadowlark.sock` Unix socket. The lock and PID files stay in place. With no `--meadow`
 argument, the target is `a.meadow`.
 
 The Meadowlark command accepts Warren parameter assignments immediately after

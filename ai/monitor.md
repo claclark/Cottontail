@@ -64,12 +64,18 @@ name and the queue name use the same spelling. The server supplies `.gitignore` 
 in increasing priority. The generic library has no dependency on Warren,
 Meadowlark metadata, or either particular filename.
 
-On startup the monitor queues newly discovered and missing paths. Once the
-watch is installed, the server checks tracked regular files against the
+On startup the server passes the maximum cutoff to Monitor. The initial walk
+queues newly discovered and missing paths. With the watch installed, the
+server checks tracked regular files against the
 `/#mtime` and `/#size` values on their `/` intervals in the startup snapshot.
 A newer source mtime or a different byte size schedules a replacement. Each
 check applies only when its annotation exists. An unchanged file keeps its
-addresses and foraging annotations across restarts.
+addresses and foraging annotations across restarts. Live events still drive
+syncs directly.
+
+The worker holds the server's forage mutex while processing startup changes
+and draining ready paths. It releases the mutex before waiting on an empty
+queue. A deletion reported during a forage is processed after the forage.
 
 The server runs in the meadow's parent directory. The worker checks each
 queued path for removal, symlinks, or replacement by a non-regular file. In

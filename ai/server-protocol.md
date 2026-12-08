@@ -6,7 +6,7 @@ covers startup, ownership, and concurrency. [Server architecture](server-archite
 
 ## Connection and greeting
 
-ClientWarren connects to the burrow's `meadowlark.sock` Unix domain socket
+RemoteWarren connects to the burrow's `meadowlark.sock` Unix domain socket
 and sends a single `0x00` byte to begin the protocol.
 
 After the initial byte, each request or reply is a single-line UTF-8 JSON
@@ -67,7 +67,7 @@ holds the `Connection` mutex across each send and its reply, or across the
 send alone for `hopper.complete`. This gives both sides an unambiguous
 reply order without request IDs.
 
-The protocol uses a small JSON codec for its fixed message shapes. Object
+The implementation uses nlohmann JSON to read and write these frames. Object
 field order is immaterial. Text uses ordinary JSON escaping
 and must be valid UTF-8. If `txt.translate` returns bytes that cannot be
 represented as UTF-8 text, the server returns an error.
@@ -226,8 +226,8 @@ harmless. Neither case sends a reply.
 {"component":"hopper","method":"complete","hopper":"1"}
 ```
 
-`ClientWarren` and each `ClientHopper` share ownership of the `Connection`.
-A hopper can keep using the connection after its originating ClientWarren
+`RemoteWarren` and each `RemoteHopper` share ownership of the `Connection`.
+A hopper can keep using the connection after its originating RemoteWarren
 is destroyed. The last reference closes the socket.
 
 ## Connection failure

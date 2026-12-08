@@ -23,8 +23,11 @@ When an agreed step is complete, move its checkpoint to
 
 ## Active Direction: Ship Meadowlark
 
-The next Cottontail diffs support shipping Meadowlark through the Python
-wrapper. The wrapper has its own repository and release work.
+The next step is to exercise the managed workspace through the Python wrapper
+in the sibling Meadowlark repository. Repeat the collection test across a
+server restart. An unchanged `./collection.tsv` should keep its original
+`/` interval and its TF-IDF completion record, and BM25 should still find
+its passages. Wheel packaging and the alpha release belong to that repository.
 
 The managed tree is an agent's workspace. A downloader, converter, or script
 can read and write ordinary files without knowing about Meadowlark. The live
@@ -36,16 +39,15 @@ out of version control.
 
 ### Python workflow
 
-The sibling `../Meadowlark` prototype binds the Warren query operations.
-`Meadow.open(path)` opens a Warren and `with meadow:` brackets one read
-snapshot. Within it, `meadow.hopper(gcl)` yields `(p, q, value)` and supports
-`tau`, `rho`, `uat`, and `ohr`. Use `meadow.translate(p, q)` to read a hit.
-A fresh snapshot can see subsequent commits.
+`Meadow.manage(directory)` creates and opens a managed workspace.
+`Meadow.open()` opens the current directory by default. Within
+`with meadow:`, `meadow.hopper(gcl)` and `meadow.translate(p, q)` use the
+same read snapshot. The wrapper also exposes `bm25`, `ssr`, and `forage`.
 
-Keep that query surface available alongside BM25, requests to forage, and
-direct insertion of a tagged JSON object. Python method names are provisional.
-Agents can write large inputs into the managed tree and query them once the
-monitor commits them. When the wrapper settles, give the workspace a short
+Tagged JSON insertion is available through the native Meadow API and RPC.
+Its Python binding is still outstanding. Agents can write large inputs into
+the managed tree and query them once the monitor commits them. When the
+wrapper settles, give the workspace a short
 `README.md` for a newly arrived agent. Show how to open it, discover files
 with `/`, discover tag shapes with `#`, and retrieve a result. The meadow
 itself supplies the current inventory.

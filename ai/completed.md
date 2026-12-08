@@ -53,9 +53,14 @@ All 69 Bazel targets compiled. Runtime regression tests are pending.
 
 The standalone `//monitor` library supplies canonical paths, hierarchical
 ignore rules, startup reconciliation, and a peekable FIFO. Meadowlark seeds
-it from the workspace filename inventory. See [monitor.md](monitor.md) for
-the cutoff policy and [the usage guide](../monitor/README.md) for the API.
-Verification is compile-only pending the user's regression run.
+it from the workspace filename inventory. Monitor reports new and missing
+paths. For tracked regular files, Meadowlark and batch append share the same
+freshness check. A newer on-disk mtime or a different byte size triggers
+replacement. A legacy entry without either annotation keeps its addresses
+across startup while its source is present. All 70 targets compiled. Inspection
+of the MS MARCO TSV confirmed that both stored attributes matched the file.
+The managed restart retest is pending. See [monitor.md](monitor.md) and the
+[component usage guide](../monitor/README.md).
 
 ## Managed directory setup
 
@@ -69,8 +74,8 @@ See [server-architecture.md](server-architecture.md).
 
 `Warren::local(wlock, error)` activates a directory burrow with a caller-held
 lock. Path-based Warren and Bigwig factories use the same local activation
-path. This lets a future server acquire the lock, publish its listener
-address, and then activate using the same handle.
+path. The Meadowlark server acquires the lock, publishes its Unix socket,
+and activates using the same handle.
 
 Each obtained or initialized WLock can claim one activation. The claim moves
 the handle to `activating` under its status mutex. Success sets `activated`.

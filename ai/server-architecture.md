@@ -1,7 +1,7 @@
 # Meadowlark Server Architecture
 
 The Meadowlark server owns a local Warren and makes its read and write
-operations available through `ClientWarren`. It listens on the Unix domain
+operations available through `RemoteWarren`. It listens on the Unix domain
 socket `meadowlark.sock` inside the burrow. Use `fluffy` to inspect the burrow.
 The wire format and version 0 operation set are defined in the companion
 specification. [Server protocol](server-protocol.md)
@@ -68,7 +68,7 @@ worker logs per-file errors to `meadowlark.log` and continues. Use
 ## Sessions and concurrency
 
 The server hands each connection to a session thread. The thread requires
-a leading `0x00` byte before reading the ClientWarren greeting. Different
+a leading `0x00` byte before reading the RemoteWarren greeting. Different
 sessions can run concurrently, while requests within one session run in order.
 
 A fresh session clones the server's original, unstarted Warren. The
@@ -81,7 +81,7 @@ of the local clone. For a started Bigwig, this includes the read snapshot.
 Write transactions belong to the session and use the underlying Warren's
 `transaction`, `ready`, `commit`, and `abort` operations.
 
-`ClientWarren` constructs a local tokenizer and stemmer from the server's
+`RemoteWarren` constructs a local tokenizer and stemmer from the server's
 DNA in the greeting, and reads the legacy default container from the same
 configuration. Its featurizer proxy calls the session Warren's featurizer
 on the server, so the burrow owns the mapping between labels and feature
@@ -133,13 +133,13 @@ connection can stay idle between calls.
 The session owns each server-side hopper through a `unique_ptr` in a
 connection-local map. `idx.hopper` and `warren.hopper_from_gcl` create the
 hopper on the server. The client wraps the returned handle in a
-`ClientHopper`. Destroying the `ClientHopper` sends `hopper.complete` if
+`RemoteHopper`. Destroying the `RemoteHopper` sends `hopper.complete` if
 the connection is usable. The server erases the handle and destroys the
 hopper.
 
-Both `ClientWarren` and `ClientHopper` hold a `shared_ptr<Connection>`.
+Both `RemoteWarren` and `RemoteHopper` hold a `shared_ptr<Connection>`.
 The last reference closes the socket. A hopper therefore remains usable
-after its originating `ClientWarren` is destroyed. The connection mutex
+after its originating `RemoteWarren` is destroyed. The connection mutex
 serializes the wire exchanges. Each client hopper, like a local hopper,
 is used by one caller at a time.
 
@@ -166,7 +166,7 @@ handles.
 The server starts a five-minute idle clock at launch. An accepted client
 keeps the server alive through its handshake, session, and disconnect
 cleanup. The last disconnect restarts the clock. A monitoring server also
-restarts the clock when it pops a workspace path, including one it later
+restarts the clock when it begins syncing a workspace path, including one it later
 skips. A waiting watcher can be idle. An in-progress sync must finish.
 
 After five quiet minutes, the listener exits when the local Warren reports

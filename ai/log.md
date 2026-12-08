@@ -1486,3 +1486,8 @@
 2026-12-08T05:49:33Z
 - Serialized server-side foraging and managed file updates with one mutex.
   The monitor drains ready updates before releasing it. All 70 targets compiled.
+
+2026-12-08T06:39:30Z
+- Reviewed the agent guides against the Cottontail implementation and sibling
+  Python bindings. Updated the release plan, file freshness and discovery
+  examples, forage validation and scheduling, and remote API references.

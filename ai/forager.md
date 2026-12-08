@@ -1,6 +1,6 @@
 # File-Oriented Foraging
 
-Status date: 2026-08-23.
+Updated 2026-12-08.
 
 This document records the implemented file-oriented foraging model and its
 rationale. It replaced Meadowlark's interval-run foraging interface on
@@ -33,8 +33,8 @@ The central invariants are:
 - All annotations and the completion record for one file form one coordinated
   commit set. Publication is recoverable, but new read epochs are not yet gated
   across the short sequential `commit_all(...)` window.
-- Worker aggregates are anchored inside the file so a future file-deletion
-  operation can remove them with the source and its metadata.
+- Worker aggregates are anchored inside the file so erasing or replacing
+  the file removes them along with its completion record.
 - Old databases remain readable and rankable. New writers do not attempt to
   extend an old interval-oriented layer.
 
@@ -63,9 +63,8 @@ prefix. Durable metadata records the normalized filename.
 
 A filename selector is either a literal logical filename or a filesystem-style
 pattern matched against the meadow's normalized `/` inventory. Selectors are
-interpreted by the library so the command-line application and forthcoming
-Python wrapper can use the same path. They are not expanded against the host
-filesystem.
+interpreted against indexed filenames by the same library code for both
+the command-line application and the Python wrapper.
 
 ## Metadata Model
 
@@ -136,8 +135,7 @@ primary definition. This record is a durable completion marker, not ranking
 configuration.
 
 `TfIdfStats` reads only the primary definition. File completion records are
-used for restart/skip behavior, browsing, provenance, and eventual file
-deletion.
+used for restart and browsing. Erasing the file removes its completion record.
 
 ## Public Library Surface
 
@@ -217,7 +215,7 @@ Forager instance represented a complete independently committed run. They were
 removed. The worker interface is:
 
 ```cpp
-static bool check(started_warren, query, name, tag, parameters, error);
+static bool check(started_warren, name, tag, parameters, error);
 static std::shared_ptr<Forager>
 make(started_worker_warren, name, tag, parameters, error);
 
@@ -243,25 +241,20 @@ worker it returns has no metadata-management responsibility. The generic
 
 ### Validation
 
-This narrow `Forager::check(...)` remains useful when it receives the actual
-started Warren and the complete specification:
+The coordinator validates the GCL query against the started Warren. It
+checks the worker configuration separately through this factory check.
 
 ```cpp
 static bool check(
     std::shared_ptr<Warren> warren,
-    const std::string &query,
     const std::string &name,
     const std::string &tag,
     const std::map<std::string, std::string> &parameters,
     std::string *error = nullptr);
 ```
 
-It performs no writes and has no metadata knowledge. It:
-
-1. parses/compiles the GCL query against the started Warren;
-2. dispatches the named forager; and
-3. confirms that the implementation can be constructed with the requested tag
-   and parameters in this Warren.
+The check calls `Forager::make(warren, name, tag, parameters, error)` and
+succeeds if the worker can be constructed. It performs no writes.
 
 Subclass factories validate the parameters they consume while constructing
 their worker state, such as TF-IDF's tokenizer, stemmer, and tagged
@@ -302,24 +295,26 @@ validates the GCL query, and calls `Forager::check(...)` to validate the
 forager implementation and parameters. These checks run before it writes
 durable metadata.
 
-When parameters are supplied, it then looks up the canonical `(name, tag)`:
+Definition lookup uses the canonical `(name, tag)`. Supplying parameters
+has three possible outcomes.
 
-1. If no primary record exists, it writes and commits the new definition.
+1. If neither a primary nor a completion exists, it writes and commits the
+   new definition. A completion without a primary is an error.
 2. If a current primary record exists, it requires exact query and parameter
    equality.
 3. If an older interval-oriented record exists for the same logical pair, it
    refuses to extend it.
 
 When parameters are omitted, the current primary record must already exist.
-The supplied query must exactly match its query, and the concrete
-`make(warren, recipe, error)` path uses its stored parameters. Missing and
+The supplied query must exactly match its query. The coordinator passes
+the stored parameters to the worker factory. Missing and
 legacy definitions are errors. This distinction is represented by an overload
 instead of treating an empty parameter map as omission.
 
-WLock excludes independent opens of the Bigwig directory, including competing
-CLI forage commands. The definition check enforces uniqueness during normal
-operation. A host application sharing an open Bigwig must coordinate
-simultaneous foraging operations itself.
+WLock gives one process ownership of the local Bigwig. On a server-backed
+meadow, `Meadow::forage` sends one RPC and the server serializes the entire
+request with other forage requests and managed file updates. A host calling
+the free functions on a shared Warren supplies its own coordination.
 
 Reader compatibility and writer compatibility are deliberately different. Old
 databases remain queryable and rankable, but new file-oriented writers do not
@@ -375,10 +370,8 @@ are not selected in the first place.
 `/`, decodes both current framed names and historical raw names, normalizes
 selectors consistently, matches against the meadow inventory, and
 deduplicates concrete names. Each selector in a nonempty input must match at
-least one file. The command-line application passes selector strings to this
-library path unchanged. The forthcoming Python wrapper should call the same
-path rather than implement separate expansion. Indexed-regular-expression work
-remains unrelated and deferred.
+least one file. The command-line application and Python wrapper both pass
+selector strings through to this library path.
 
 ## Per-File Transaction And Retry Lifecycle
 
@@ -424,10 +417,11 @@ files with zero scoped results. Each selected file is classified as:
 - matching file completion record: skip;
 - source exists without completion: schedule it.
 
-The current scheduler follows the already-understood `append_all(...)` model:
+The foraging scheduler uses the source type from the index.
 
-- JSON and TSV contain many ordinary objects per file, so one such file is
-  processed at a time while its query intervals are divided across workers.
+- TSV and sources with `"type":"json"` are foraged one file at a time,
+  dividing the matching intervals among workers. Whole JSON and JSONL have
+  the same metadata type even though whole JSON contributes one data object.
 - Text and code contain one ordinary object per file, so several files are
   processed concurrently with one worker per file.
 - The overall worker count stays within the requested thread budget.
@@ -470,10 +464,10 @@ Supplying no files selects all files that contain the query.
 
 More precisely, the application passes file arguments unchanged to
 `forage_all(...)`; the library performs inventory expansion. Quoting a pattern
-prevents the host shell from expanding it first. This is the same selector path
-the Python wrapper should use. If any explicitly supplied selector matches no
-meadow file, the operation reports an error rather than treating the resolved
-empty set as "all files."
+prevents the host shell from expanding it first. Python's `Meadow.forage()`
+uses the native Meadow method, which sends a single forage RPC for a remote
+meadow. Only that high-level RPC acquires the server's forage mutex. An
+explicit selector that matches no indexed filename produces an error.
 
 Arbitrary leading options continue to populate the parameter map and must be
 passed unchanged to `Forager::check(...)`, every subclass factory, and the
@@ -576,7 +570,6 @@ types remain performance work, not format changes.
 
 This implementation does not:
 
-- implement file deletion;
 - migrate or rewrite old databases;
 - support extending an old interval-oriented `(name, tag)` layer;
 - remove the general `check(...)` pattern across Cottontail;

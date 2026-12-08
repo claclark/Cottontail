@@ -6,12 +6,13 @@ active implementation plan yet.
 
 ## Prerequisite
 
-The current JSONL, TSV, text, and code append paths now provide the restartable
+The whole-file JSON, JSONL, TSV, text, and code append paths provide the restartable
 lifecycle needed by an initial implementation: durable source identity, typed
 metadata, coordinated transaction publication, reliable detection of committed
 inputs, and safe retry after interruption. `static-shards` depends on being
 able to rerun Meadowlark with a complete assigned file list and have Meadowlark
-skip committed files while appending only missing files. A future input type
+skip unchanged files, append missing inputs, and replace changed sources
+using the stored mtime and size when available. A future input type
 must meet the same contract before `static-shards` accepts it.
 
 The canonical `/` marker is the completion record even when an input has no
@@ -55,7 +56,7 @@ arguments, remeasure files, or repartition inputs.
 ## Partitioning
 
 Parse the forwarded Meadowlark arguments into typed input records so each file
-retains its input kind: TSV, JSONL, text, or code. Estimate the amount of input
+retains its input kind: TSV, whole-file JSON, JSONL, text, or code. Estimate the amount of input
 in each file, including a reasonable policy for compressed files. Logical
 uncompressed size is a better estimate of indexing work when it can be obtained
 cheaply and reliably; stored size is an acceptable best-effort fallback. Record
@@ -116,8 +117,7 @@ beneath the output directory under a reserved name recorded in the manifest.
 For a new working burrow, invoke Meadowlark with `--create`, its explicit
 `--meadow` path, and the group's complete typed input list. For an existing
 working burrow, omit `--create` and invoke Meadowlark with the same complete
-input list. Meadowlark's preflight handles verification and recovery: committed
-inputs are skipped and missing or interrupted inputs are appended.
+input list. Meadowlark's batch preflight handles freshness and recovery.
 
 Background Bigwig work may make progress while an ingestion process remains
 open, but the builder must not depend on background workers reaching a
@@ -142,8 +142,7 @@ For each group in plan order:
    cleanup.
 2. Otherwise, create its working burrow if absent or reopen it if present.
 3. Invoke Meadowlark with the group's complete assigned input list. Meadowlark
-   skips committed files and appends only missing or interrupted files, so a
-   completed group returns quickly and an incomplete group resumes normally.
+   skips unchanged files and resumes ingestion for missing or changed sources.
 4. Close the completed working burrow after ingestion. Its sanitized shard
    inventory is the durable input to foreground consolidation.
 
