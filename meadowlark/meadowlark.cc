@@ -1,14 +1,18 @@
 #include "meadowlark/meadowlark.h"
 
 #include <fnmatch.h>
+#include <sys/stat.h>
 
 #include <algorithm>
 #include <cassert>
 #include <cctype>
+#include <cerrno>
+#include <cstring>
 #include <iostream>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -164,9 +168,31 @@ bool erase_intervals(std::shared_ptr<Warren> warren, Hopper &owned,
   return true;
 }
 
+constexpr char mtime_feature[] = "/#mtime";
+constexpr char size_feature[] = "/#size";
+
+bool source_stat(const std::string &filename, struct stat *status,
+                 std::string *error) {
+  if (stat(filename.c_str(), status) == 0)
+    return true;
+  safe_error(error) = "Cannot stat " + filename + ": " + std::strerror(errno);
+  return false;
+}
+
+// Use a wide intermediate for filesystem dates outside the addr range.
+__int128 modified_ns(const struct stat &status) {
+#ifdef __APPLE__
+  auto time = status.st_mtimespec;
+#else
+  auto time = status.st_mtim;
+#endif
+  return static_cast<__int128>(time.tv_sec) * 1000000000 + time.tv_nsec;
+}
+
 bool append_source_metadata(std::shared_ptr<Warren> warren,
                             const std::string &filename,
-                            const std::string &metadata, addr *path_feature,
+                            const std::string &metadata,
+                            const struct stat *status, addr *path_feature,
                             std::string *error) {
   assert(warren != nullptr);
   assert(path_feature != nullptr);
@@ -175,15 +201,29 @@ bool append_source_metadata(std::shared_ptr<Warren> warren,
   if (!erase_intervals(warren, *owned, error))
     return false;
   addr p, q;
-  return warren->appender()->append(framed_path(filename), &p, &q, error) &&
-         warren->annotator()->annotate(warren->featurizer()->featurize("/"), p,
-                                       q, error) &&
-         warren->annotator()->annotate(*path_feature, p, q, error) &&
-         append_file_metadata(warren, *path_feature, metadata, error);
+  auto annotator = warren->annotator();
+  auto featurizer = warren->featurizer();
+  if (!warren->appender()->append(framed_path(filename), &p, &q, error) ||
+      !annotator->annotate(featurizer->featurize("/"), p, q, error) ||
+      !annotator->annotate(*path_feature, p, q, error))
+    return false;
+  if (!status)
+    return append_file_metadata(warren, *path_feature, metadata, error);
+  std::optional<addr> mtime;
+  auto ns = modified_ns(*status);
+  if (ns >= INT64_MIN && ns <= INT64_MAX)
+    mtime = static_cast<addr>(ns);
+  addr size = status->st_size;
+  return annotator->annotate(featurizer->featurize(size_feature), p, q, size,
+                             error) &&
+         (!mtime || annotator->annotate(featurizer->featurize(mtime_feature), p,
+                                        q, *mtime, error)) &&
+         append_file_metadata(warren, *path_feature,
+                              with_file_stats(metadata, mtime, size), error);
 }
 
-bool append_source(std::shared_ptr<Warren> warren,
-                   const std::string &filename, const std::string &metadata,
+bool append_source(std::shared_ptr<Warren> warren, const std::string &filename,
+                   const std::string &metadata, const struct stat &status,
                    bool append_local_name, addr *path_feature,
                    std::string *error) {
   assert(warren != nullptr);
@@ -191,7 +231,7 @@ bool append_source(std::shared_ptr<Warren> warren,
   if (!warren->transaction(error))
     return false;
   addr segment_p, segment_q;
-  if (!append_source_metadata(warren, filename, metadata, path_feature,
+  if (!append_source_metadata(warren, filename, metadata, &status, path_feature,
                               error) ||
       (append_local_name &&
        (!append_segment_name(warren->appender(), warren->annotator(),
@@ -256,36 +296,66 @@ bool tag(std::shared_ptr<Warren> warren, const std::string &tag,
   return true;
 }
 
+namespace {
+bool find_filename(std::shared_ptr<Warren> warren, const std::string &filename,
+                   addr *p, addr *q, std::string *error) {
+  std::string path = normalized_path(filename);
+  std::unique_ptr<Hopper> hopper =
+      warren->hopper_from_gcl("(>> / " + gcl_string(path) + ")", error);
+  if (hopper == nullptr)
+    return false;
+  for (hopper->tau(minfinity + 1, p, q); *p < maxfinity;
+       hopper->tau(*p + 1, p, q))
+    if (path_match(json_translate(warren->txt()->translate(*p, *q)), path))
+      break;
+  return true;
+}
+} // namespace
+
 bool already_appended(std::shared_ptr<Warren> warren,
                       const std::string &filename, bool *appended,
                       std::string *error) {
   assert(warren != nullptr);
   assert(appended != nullptr);
   *appended = false;
-  std::string path = normalized_path(filename);
-  std::unique_ptr<Hopper> hopper =
-      warren->hopper_from_gcl("(>> / " + gcl_string(path) + ")", error);
-  if (hopper == nullptr)
-    return false;
   addr p, q;
-  for (hopper->tau(minfinity + 1, &p, &q); p < maxfinity;
-       hopper->tau(p + 1, &p, &q)) {
-    if (path_match(json_translate(warren->txt()->translate(p, q)), path)) {
-      *appended = true;
-      return true;
-    }
-  }
+  if (!find_filename(warren, filename, &p, &q, error))
+    return false;
+  *appended = p != maxfinity;
   return true;
 }
 
-bool append_text(std::shared_ptr<Warren> warren, const std::string &filename,
-                 std::string *error) {
-  auto contents = inhale(filename, error);
-  return contents != nullptr && append_text(warren, filename, *contents, error);
+FileFreshness::FileFreshness(std::shared_ptr<Warren> warren)
+    : mtime_(warren->idx()->hopper(
+          warren->featurizer()->featurize(mtime_feature))),
+      size_(warren->idx()->hopper(
+          warren->featurizer()->featurize(size_feature))) {}
+
+std::optional<FileFreshness::Attributes> FileFreshness::at(addr p, addr q) {
+  Attributes stored;
+  addr start, end, value;
+  mtime_->tau(p, &start, &end, &value);
+  if (start == p && end == q)
+    stored.mtime = value;
+  size_->tau(p, &start, &end, &value);
+  if (start == p && end == q)
+    stored.size = value;
+  if (!stored.mtime && !stored.size)
+    return std::nullopt;
+  return stored;
 }
 
-bool append_text(std::shared_ptr<Warren> warren, const std::string &filename,
-                 const std::string &contents, std::string *error) {
+bool FileFreshness::Attributes::needs_replacement(
+    const struct stat &status) const {
+  return (size && *size != status.st_size) ||
+         (mtime && *mtime < modified_ns(status));
+}
+
+namespace {
+bool append_text_contents(std::shared_ptr<Warren> warren,
+                          const std::string &filename,
+                          const std::string &contents,
+                          const struct stat *status, std::string *error) {
   assert(warren != nullptr);
   warren->start();
   auto finish = [&](bool result) {
@@ -298,7 +368,7 @@ bool append_text(std::shared_ptr<Warren> warren, const std::string &filename,
   addr segment_p, segment_q;
   addr contents_p, contents_q;
   if (!append_source_metadata(warren, filename,
-                              text_metadata(normalized_path(filename)),
+                              text_metadata(normalized_path(filename)), status,
                               &path_feature, error) ||
       !append_segment_name(warren->appender(), warren->annotator(),
                            warren->featurizer(), filename, &segment_p,
@@ -323,9 +393,29 @@ bool append_text(std::shared_ptr<Warren> warren, const std::string &filename,
   return finish(true);
 }
 
+} // namespace
+
+bool append_text(std::shared_ptr<Warren> warren, const std::string &filename,
+                 std::string *error) {
+  struct stat status;
+  if (!source_stat(filename, &status, error))
+    return false;
+  auto contents = inhale(filename, error);
+  return contents &&
+         append_text_contents(warren, filename, *contents, &status, error);
+}
+
+bool append_text(std::shared_ptr<Warren> warren, const std::string &filename,
+                 const std::string &contents, std::string *error) {
+  return append_text_contents(warren, filename, contents, nullptr, error);
+}
+
 bool append_code(std::shared_ptr<Warren> warren, const std::string &filename,
                  std::string *error) {
   assert(warren != nullptr);
+  struct stat status;
+  if (!source_stat(filename, &status, error))
+    return false;
   warren->start();
   auto finish = [&](bool result) {
     warren->end();
@@ -337,7 +427,7 @@ bool append_code(std::shared_ptr<Warren> warren, const std::string &filename,
   addr path_feature;
   addr segment_p, segment_q;
   if (!append_source_metadata(warren, filename,
-                              code_metadata(normalized_path(filename)),
+                              code_metadata(normalized_path(filename)), &status,
                               &path_feature, error) ||
       !append_segment_name(warren->appender(), warren->annotator(),
                            warren->featurizer(), filename, &segment_p,
@@ -387,6 +477,9 @@ bool append_code(std::shared_ptr<Warren> warren, const std::string &filename,
 bool append_json(std::shared_ptr<Warren> warren, const std::string &filename,
                  std::string *error) {
   assert(warren != nullptr);
+  struct stat status;
+  if (!source_stat(filename, &status, error))
+    return false;
   auto contents = inhale(filename, error);
   if (contents == nullptr)
     return false;
@@ -396,17 +489,16 @@ bool append_json(std::shared_ptr<Warren> warren, const std::string &filename,
     return false;
   }
   addr path_feature, segment_p, segment_q, p, q;
-  bool success =
-      append_source_metadata(warren, filename,
-                             json_metadata(normalized_path(filename)),
-                             &path_feature, error) &&
-      append_segment_name(warren->appender(), warren->annotator(),
-                          warren->featurizer(), filename, &segment_p,
-                          &segment_q, error) &&
-      json_append(*contents, warren, &p, &q, ":", error) &&
-      annotate_segment(warren, path_feature, segment_p, p <= q ? q : segment_q,
-                       p <= q, error) &&
-      warren->ready(error);
+  bool success = append_source_metadata(
+                     warren, filename, json_metadata(normalized_path(filename)),
+                     &status, &path_feature, error) &&
+                 append_segment_name(warren->appender(), warren->annotator(),
+                                     warren->featurizer(), filename, &segment_p,
+                                     &segment_q, error) &&
+                 json_append(*contents, warren, &p, &q, ":", error) &&
+                 annotate_segment(warren, path_feature, segment_p,
+                                  p <= q ? q : segment_q, p <= q, error) &&
+                 warren->ready(error);
   if (success)
     warren->commit();
   else
@@ -418,6 +510,9 @@ bool append_json(std::shared_ptr<Warren> warren, const std::string &filename,
 bool append_jsonl(std::shared_ptr<Warren> warren, const std::string &filename,
                   std::string *error, size_t threads, bool verbose) {
   assert(warren != nullptr);
+  struct stat status;
+  if (!source_stat(filename, &status, error))
+    return false;
   warren->start();
   auto finish = [&](bool result) {
     warren->end();
@@ -437,9 +532,8 @@ bool append_jsonl(std::shared_ptr<Warren> warren, const std::string &filename,
     return finish(false);
   }
   addr path_feature;
-  if (!append_source(warren, filename,
-                     json_metadata(normalized_path(filename)),
-                     !have_first_line, &path_feature, error))
+  if (!append_source(warren, filename, json_metadata(normalized_path(filename)),
+                     status, !have_first_line, &path_feature, error))
     return finish(false);
   if (!have_first_line) {
     Warren::commit_all({warren});
@@ -620,6 +714,9 @@ bool append_tsv(std::shared_ptr<Warren> warren, const std::string &filename,
                 std::string *error, bool header, std::string separator,
                 size_t threads) {
   assert(warren != nullptr);
+  struct stat status;
+  if (!source_stat(filename, &status, error))
+    return false;
   warren->start();
   auto finish = [&](bool result) {
     warren->end();
@@ -643,7 +740,7 @@ bool append_tsv(std::shared_ptr<Warren> warren, const std::string &filename,
   if (!append_source(warren, filename,
                      tsv_metadata(normalized_path(filename), separator, header,
                                   headings, column_features),
-                     !have_first_line, &path_feature, error))
+                     status, !have_first_line, &path_feature, error))
     return finish(false);
   if (!have_first_line) {
     Warren::commit_all({warren});
@@ -833,21 +930,35 @@ bool append_all(std::shared_ptr<Warren> warren,
     }
 
   warren->start();
-  std::set<std::string> seen;
-  for (size_t i = 0; i < files.size(); i++) {
-    if (!seen.insert(normalized_path(files[i].filename)).second) {
+  {
+    FileFreshness freshness(warren);
+    std::set<std::string> seen;
+    for (size_t i = 0; i < files.size(); i++) {
+      if (!seen.insert(normalized_path(files[i].filename)).second) {
+        done[i] = true;
+        continue;
+      }
+      addr p, q;
+      if (!find_filename(warren, files[i].filename, &p, &q, error)) {
+        warren->end();
+        return false;
+      }
+      if (p == maxfinity)
+        continue;
+      auto stored = freshness.at(p, q);
       done[i] = true;
-      continue;
+      if (stored) {
+        struct stat status;
+        if (!source_stat(files[i].filename, &status, error)) {
+          warren->end();
+          return false;
+        }
+        done[i] = !stored->needs_replacement(status);
+      }
+      if (done[i] && verbose)
+        std::cerr << "Skipping existing file " << files[i].filename << "\n"
+                  << std::flush;
     }
-    bool appended;
-    if (!already_appended(warren, files[i].filename, &appended, error)) {
-      warren->end();
-      return false;
-    }
-    done[i] = appended;
-    if (done[i] && verbose)
-      std::cerr << "Skipping existing file " << files[i].filename << "\n"
-                << std::flush;
   }
   warren->end();
 
@@ -1093,11 +1204,10 @@ bool decode_path(const std::string &text, std::string *path) {
 
 } // namespace
 
-bool meadow_inventory(std::shared_ptr<Warren> warren,
-                      std::vector<std::string> *paths, std::string *error) {
+bool meadow_inventory(std::shared_ptr<Warren> warren, FileInventory *paths,
+                      std::string *error) {
   assert(paths != nullptr);
   paths->clear();
-  std::set<std::string> unique;
   std::unique_ptr<Hopper> hopper =
       warren->idx()->hopper(warren->featurizer()->featurize("/"));
   if (hopper == nullptr) {
@@ -1117,9 +1227,20 @@ bool meadow_inventory(std::shared_ptr<Warren> warren,
       safe_error(error) = "Cannot decode meadow filename";
       return false;
     }
-    unique.insert(path);
+    paths->emplace(std::move(path), std::pair{p, q});
   }
-  paths->assign(unique.begin(), unique.end());
+  return true;
+}
+
+bool meadow_inventory(std::shared_ptr<Warren> warren,
+                      std::vector<std::string> *paths, std::string *error) {
+  paths->clear();
+  FileInventory inventory;
+  if (!meadow_inventory(warren, &inventory, error))
+    return false;
+  paths->reserve(inventory.size());
+  for (const auto &entry : inventory)
+    paths->push_back(entry.first);
   return true;
 }
 

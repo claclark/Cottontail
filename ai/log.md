@@ -1476,3 +1476,9 @@
 - Added whole-file JSON ingestion to the CLI, managed workspaces, and batch
   appends. Added coverage for record layout and failed replacement. The app
   and both affected regression targets compiled.
+
+2026-12-08T04:40:59Z
+- Recorded source mtime and byte size on the filename interval and in file
+  metadata. Batch append and managed startup now use the same freshness check.
+  Added coverage for legacy records and for a foraged TSV across restart.
+  All 70 Bazel targets compiled. Regression execution is pending.

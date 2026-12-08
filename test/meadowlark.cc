@@ -1,3 +1,4 @@
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -563,6 +564,91 @@ TEST(Meadowlark, RestartRecognizesLegacyRawFilename) {
   warren->end();
 }
 
+TEST(Meadowlark, AppendAllChecksFileFreshness) {
+  using namespace cottontail;
+  using namespace std::chrono_literals;
+  std::string error;
+  auto warren = meadowlark::create_meadow("freshness.meadow", &error);
+  ASSERT_NE(warren, nullptr) << error;
+  const std::string file = "freshness.txt";
+  const std::vector<meadowlark::InputFile> files = {
+      {meadowlark::InputType::TEXT, file}};
+  auto batch = [&] {
+    return meadowlark::append_all(warren, files, &error, 1, false);
+  };
+  auto interval = [&](const std::string &feature) {
+    warren->start();
+    auto hopper =
+        warren->idx()->hopper(warren->featurizer()->featurize(feature));
+    addr p, q;
+    hopper->tau(0, &p, &q);
+    warren->end();
+    return std::pair{p, q};
+  };
+  std::ofstream(file) << "first";
+  auto initial = std::filesystem::last_write_time(file);
+  ASSERT_TRUE(batch()) << error;
+  auto original = interval("/");
+  ASSERT_NE(original.first, maxfinity);
+  EXPECT_EQ(interval("/#mtime"), original);
+  EXPECT_EQ(interval("/#size"), original);
+  warren->start();
+  auto stored =
+      meadowlark::FileFreshness(warren).at(original.first, original.second);
+  ASSERT_TRUE(stored && stored->mtime && stored->size);
+  auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::file_clock::to_sys(initial).time_since_epoch())
+                .count();
+  EXPECT_EQ(*stored->mtime, ns);
+  EXPECT_EQ(*stored->size, 5);
+  auto metadata = warren->hopper_from_gcl("@", &error);
+  ASSERT_NE(metadata, nullptr) << error;
+  addr p, q;
+  metadata->tau(0, &p, &q);
+  ASSERT_LT(p, maxfinity);
+  auto text = json_translate(warren->txt()->translate(p, q));
+  EXPECT_NE(text.find("\"mtime\": \"" + std::to_string(ns) + "\""),
+            std::string::npos);
+  EXPECT_NE(text.find("\"size\": 5"), std::string::npos);
+  warren->end();
+  ASSERT_TRUE(batch()) << error;
+  EXPECT_EQ(interval("/"), original);
+
+  std::ofstream(file) << "other";
+  std::filesystem::last_write_time(file, initial - 1h);
+  ASSERT_TRUE(batch()) << error;
+  EXPECT_EQ(interval("/"), original);
+  std::filesystem::last_write_time(file, initial + 1h);
+  ASSERT_TRUE(batch()) << error;
+  auto newer = interval("/");
+  EXPECT_GT(newer.first, original.second);
+  std::ofstream(file) << "different size";
+  std::filesystem::last_write_time(file, initial);
+  ASSERT_TRUE(batch()) << error;
+  EXPECT_GT(interval("/").first, newer.second);
+
+  // Supplied bytes can have the same name as a real file. Each recorded
+  // attribute must also work on its own in an otherwise unstamped meadow.
+  for (const std::string feature : {"/#mtime", "/#size"}) {
+    ASSERT_TRUE(meadowlark::append_text(warren, file, "supplied", &error))
+        << error;
+    auto legacy = interval("/");
+    EXPECT_EQ(interval("/#size").first, maxfinity);
+    EXPECT_EQ(interval("/#mtime").first, maxfinity);
+    ASSERT_TRUE(batch()) << error;
+    EXPECT_EQ(interval("/"), legacy);
+    ASSERT_TRUE(warren->transaction(&error)) << error;
+    ASSERT_TRUE(warren->annotator()->annotate(
+        warren->featurizer()->featurize(feature), legacy.first, legacy.second,
+        addr{0}, &error))
+        << error;
+    ASSERT_TRUE(warren->ready(&error)) << error;
+    warren->commit();
+    ASSERT_TRUE(batch()) << error;
+    EXPECT_GT(interval("/").first, legacy.second);
+  }
+}
+
 TEST(Meadowlark, AppendPlanMixesFileTypes) {
   std::string error;
   std::shared_ptr<cottontail::Warren> warren =
@@ -593,6 +679,15 @@ TEST(Meadowlark, AppendPlanMixesFileTypes) {
       warren->idx()->hopper(warren->featurizer()->featurize("/"));
   ASSERT_NE(sources, nullptr);
   cottontail::addr p, q;
+  for (const std::string feature : {"/#mtime", "/#size", ":mtime:", ":size:"}) {
+    auto metadata =
+        warren->idx()->hopper(warren->featurizer()->featurize(feature));
+    size_t entries = 0;
+    for (metadata->tau(0, &p, &q); p != cottontail::maxfinity;
+         metadata->tau(p + 1, &p, &q))
+      ++entries;
+    EXPECT_EQ(entries, unique_files) << feature;
+  }
   size_t count = 0;
   for (sources->tau(cottontail::minfinity + 1, &p, &q);
        p < cottontail::maxfinity; sources->tau(p + 1, &p, &q))

@@ -436,10 +436,37 @@ TEST(RemoteWarren, MonitorSyncsText) {
   ASSERT_TRUE(wait_for(name, "editor save")) << error;
   ASSERT_TRUE(wait_for(temp_name, "")) << error;
 
+  const std::string table = "./sub/collection.tsv";
+  std::ofstream(directory / "collection.tsv") << "1\tpurple sparklers\n";
+  ASSERT_TRUE(wait_for(table, "1")) << error;
+  auto table_interval = [&] {
+    reader->start();
+    auto rows = reader->hopper_from_gcl("(<< : ./sub/collection.tsv)", &error);
+    addr p, q;
+    rows->tau(0, &p, &q);
+    reader->end();
+    return std::pair{p, q};
+  };
+  auto original = table_interval();
+  ASSERT_NE(original.first, maxfinity);
+  {
+    auto meadow = cottontail::meadowlark::Meadow::make(reader, &error);
+    ASSERT_NE(meadow, nullptr) << error;
+    ASSERT_TRUE(meadow->forage({table}, ":1:", "tf-idf", "",
+                               {{"container", ":"}, {"id", ":0:"}}, &error, 1))
+        << error;
+  }
+  auto edited = directory / "edited.txt";
+  std::ofstream(edited) << "before";
+  ASSERT_TRUE(wait_for("./sub/edited.txt", "before")) << error;
+  auto previous_time = std::filesystem::last_write_time(edited);
+
   // Change the workspace while the server is stopped. The ignore file must
   // keep the new .tmp out, while the tracked source disappears from the index.
   reader.reset();
   server.stop();
+  std::ofstream(edited) << "different size while offline";
+  std::filesystem::last_write_time(edited, previous_time);
   ASSERT_TRUE(std::filesystem::remove(source));
   auto git = directory.parent_path() / ".git";
   std::filesystem::create_directory(git);
@@ -451,11 +478,18 @@ TEST(RemoteWarren, MonitorSyncsText) {
   ASSERT_TRUE(server.start(true));
   reader = server.connect(&error);
   ASSERT_NE(reader, nullptr) << error;
+  ASSERT_TRUE(wait_for("./sub/edited.txt", "different size while offline"))
+      << error;
   ASSERT_TRUE(wait_for("./sub/offline", "created offline")) << error;
   ASSERT_TRUE(wait_for("./.git/config", "")) << error;
   ASSERT_TRUE(wait_for("./sub/.git", "")) << error;
   ASSERT_TRUE(wait_for(name, "")) << error;
   ASSERT_TRUE(wait_for(temp_name, "")) << error;
+  EXPECT_EQ(table_interval(), original);
+  reader->start();
+  auto stats = cottontail::meadowlark::TfIdfStats::make("", reader, &error);
+  EXPECT_NE(stats, nullptr) << error;
+  reader->end();
 }
 
 TEST(RemoteWarren, SessionsAndDisconnect) {

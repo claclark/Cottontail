@@ -1,10 +1,14 @@
 #ifndef COTTONTAIL_MEADOWLARK_MEADOWLARK_H_
 #define COTTONTAIL_MEADOWLARK_MEADOWLARK_H_
 
+#include <sys/stat.h>
+
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "src/warren.h"
@@ -35,7 +39,24 @@ std::shared_ptr<Warren> create_meadow(std::string *error = nullptr);
 std::shared_ptr<Warren> open_meadow(const std::string &meadow,
                                     std::string *error = nullptr);
 std::shared_ptr<Warren> open_meadow(std::string *error = nullptr);
-// Read the filename inventory from a started Warren.
+// Snapshot-local readers of the / filename intervals.
+using FileInventory = std::map<std::string, std::pair<addr, addr>>;
+bool meadow_inventory(std::shared_ptr<Warren> warren, FileInventory *paths,
+                      std::string *error = nullptr);
+class FileFreshness {
+public:
+  explicit FileFreshness(std::shared_ptr<Warren> warren);
+  struct Attributes {
+    std::optional<addr> mtime, size;
+    bool needs_replacement(const struct stat &status) const;
+  };
+  // No attributes means the indexed filename alone suffices.
+  std::optional<Attributes> at(addr p, addr q);
+
+private:
+  std::unique_ptr<Hopper> mtime_, size_;
+};
+
 bool meadow_inventory(std::shared_ptr<Warren> warren,
                       std::vector<std::string> *paths, std::string *error = nullptr);
 bool already_appended(std::shared_ptr<Warren> warren,

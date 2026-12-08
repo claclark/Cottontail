@@ -3,8 +3,11 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include "src/core.h"
 
 namespace cottontail {
 class Warren;
@@ -20,6 +23,8 @@ struct ForagerMetadata {
   bool has_filename = false;
 };
 
+std::string with_file_stats(const std::string &metadata,
+                            std::optional<addr> mtime, addr size);
 std::string json_metadata(const std::string &file);
 std::string text_metadata(const std::string &file);
 std::string code_metadata(const std::string &file);

@@ -555,23 +555,33 @@ void serve_rpc(std::unique_ptr<Socket> client,
     session->close();
 }
 
-bool sync_file(std::shared_ptr<Warren> warren, const std::string &filename,
-               std::string *error) {
+bool workspace_stat(const std::string &filename, struct stat *status,
+                    std::string *error) {
   // A queued file or one of its parent directories may have become a symlink.
   std::filesystem::path path;
   for (const auto &part : std::filesystem::path(filename)) {
     path /= part;
-    struct stat status;
-    if (lstat(path.c_str(), &status) != 0) {
-      if (errno == ENOENT || errno == ENOTDIR)
-        return erase(warren, filename, error);
+    if (lstat(path.c_str(), status) != 0) {
+      if (errno == ENOENT || errno == ENOTDIR) {
+        *status = {};
+        return true;
+      }
       safe_error(error) = std::strerror(errno);
       return false;
     }
-    if (S_ISLNK(status.st_mode) ||
-        (path == filename && !S_ISREG(status.st_mode)))
-      return erase(warren, filename, error);
+    if (S_ISLNK(status->st_mode))
+      break;
   }
+  return true;
+}
+
+bool sync_file(std::shared_ptr<Warren> warren, const std::string &filename,
+               std::string *error) {
+  struct stat status;
+  if (!workspace_stat(filename, &status, error))
+    return false;
+  if (!S_ISREG(status.st_mode))
+    return erase(warren, filename, error);
 
   switch (classify(filename, error)) {
   case InputType::TEXT:
@@ -591,10 +601,13 @@ bool sync_file(std::shared_ptr<Warren> warren, const std::string &filename,
 }
 
 void monitor_files(std::stop_token stop, std::shared_ptr<Monitor> monitor,
-                   std::shared_ptr<Warren> warren, ServerActivity &activity) {
+                   std::shared_ptr<Warren> warren, ServerActivity &activity,
+                   std::vector<std::string> changed) {
   std::stop_callback wake(stop, [&] { monitor->stop(); });
+  auto next = changed.begin();
   while (!stop.stop_requested()) {
-    std::string path = monitor->pop();
+    std::string path =
+        next == changed.end() ? monitor->pop() : std::move(*next++);
     if (path.empty() || !activity.begin_sync())
       break;
     std::string error;
@@ -606,23 +619,21 @@ void monitor_files(std::stop_token stop, std::shared_ptr<Monitor> monitor,
 
 std::shared_ptr<Monitor> workspace_monitor(std::shared_ptr<Warren> writer,
                                            const std::filesystem::path &burrow,
+                                           std::vector<std::string> *changed,
                                            std::string *error) {
-  writer->start();
-  std::vector<std::string> tracked;
-  bool inventoried =
-      is_meadow(writer, error) && meadow_inventory(writer, &tracked, error);
-  writer->end();
-  if (!inventoried)
+  FileInventory inventory;
+  if (!is_meadow(writer, error) || !meadow_inventory(writer, &inventory, error))
     return nullptr;
   // Only workspace-relative features belong to the monitor.
   auto index_dir = burrow.filename();
-  std::erase_if(tracked, [&](const auto &name) {
-    if (!name.starts_with("./"))
-      return true;
+  std::vector<std::string> tracked;
+  for (const auto &[name, interval] : inventory) {
     auto path = std::filesystem::path(name).lexically_normal();
-    return path.empty() || *path.begin() == ".." || *path.begin() == index_dir ||
-           std::find(path.begin(), path.end(), ".git") != path.end();
-  });
+    if (!path.empty() && name == "./" + path.generic_string() &&
+        *path.begin() != ".." && *path.begin() != index_dir &&
+        std::find(path.begin(), path.end(), ".git") == path.end())
+      tracked.push_back(name);
+  }
   std::string exclude = "/";
   for (char c : burrow.filename().string()) {
     if (std::string_view("\\*?[").find(c) != std::string_view::npos)
@@ -630,9 +641,26 @@ std::shared_ptr<Monitor> workspace_monitor(std::shared_ptr<Warren> writer,
     exclude += c;
   }
   exclude += '/';
-  auto cutoff = std::filesystem::last_write_time(burrow / DNA_NAME);
-  return Monitor::make(burrow.parent_path().string(), tracked, {exclude, ".git"},
-                       {".gitignore", ".ignore"}, cutoff, error);
+  // Watch for live changes before checking tracked files. Monitor queues new
+  // and missing paths during its initial walk; Meadowlark checks replacements.
+  auto monitor = Monitor::make(burrow.parent_path().string(), tracked,
+                               {exclude, ".git"}, {".gitignore", ".ignore"},
+                               std::filesystem::file_time_type::max(), error);
+  if (!monitor)
+    return nullptr;
+  FileFreshness freshness(writer);
+  for (const auto &name : tracked) {
+    auto [p, q] = inventory.at(name);
+    auto stored = freshness.at(p, q);
+    if (!stored)
+      continue;
+    struct stat status;
+    if (!workspace_stat(name, &status, error))
+      return nullptr;
+    if (S_ISREG(status.st_mode) && stored->needs_replacement(status))
+      changed->push_back(name);
+  }
+  return monitor;
 }
 
 bool serve(int listener, std::shared_ptr<WLock> wlock,
@@ -667,11 +695,14 @@ bool serve(int listener, std::shared_ptr<WLock> wlock,
         auto writer = warren->clone(error);
         if (writer == nullptr)
           return false;
-        monitor = workspace_monitor(writer, burrow, error);
+        std::vector<std::string> changed;
+        writer->start();
+        monitor = workspace_monitor(writer, burrow, &changed, error);
+        writer->end();
         if (!monitor)
           return false;
-        worker =
-            std::jthread(monitor_files, monitor, writer, std::ref(*activity));
+        worker = std::jthread(monitor_files, monitor, writer,
+                              std::ref(*activity), std::move(changed));
       }
       std::cerr << "Meadowlark Warren ready\n";
     }

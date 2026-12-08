@@ -41,6 +41,15 @@ bool parse_metadata(const std::string &text, json *metadata,
 }
 } // namespace
 
+std::string with_file_stats(const std::string &metadata,
+                            std::optional<addr> mtime, addr size) {
+  auto record = json::parse(metadata);
+  if (mtime)
+    record["mtime"] = std::to_string(*mtime);
+  record["size"] = size;
+  return record.dump();
+}
+
 std::string json_metadata(const std::string &file) {
   return file_metadata("json", file);
 }

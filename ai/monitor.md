@@ -64,11 +64,12 @@ name and the queue name use the same spelling. The server supplies `.gitignore` 
 in increasing priority. The generic library has no dependency on Warren,
 Meadowlark metadata, or either particular filename.
 
-The initial Meadowlark cutoff is the modification time of the meadow's
-`dna`. For an ordinary workspace, that is a conservative configuration
-timestamp, so files newer than the configuration can be revisited on every
-restart. Reconfiguration can advance it past an unsynced change. A durable
-sync checkpoint would be a different choice for the caller.
+On startup the monitor queues newly discovered and missing paths. Once the
+watch is installed, the server checks tracked regular files against the
+`/#mtime` and `/#size` values on their `/` intervals in the startup snapshot.
+A newer source mtime or a different byte size schedules a replacement. Each
+check applies only when its annotation exists. An unchanged file keeps its
+addresses and foraging annotations across restarts.
 
 The server runs in the meadow's parent directory. The worker checks each
 queued path for removal, symlinks, or replacement by a non-regular file. In

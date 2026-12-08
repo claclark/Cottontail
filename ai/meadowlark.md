@@ -47,6 +47,8 @@ Ordinary words and names remain available to source data and applications.
 | `#` | A tag discovery record, also annotated with `@`. |
 | `#name` | One JSON value appended under that tag. |
 | `/` | The canonical source filename and committed-source marker, written once for a file. |
+| `/#mtime` | Source modification time in Unix nanoseconds, on the filename's `/` interval. |
+| `/#size` | Source size in bytes, on the same interval. |
 | `//` | A segment-local copy of a source filename. |
 | `/.` | A nonempty file-data segment containing a `//` filename and local data. |
 | `:` | A data object in a file. |
@@ -401,13 +403,16 @@ ingestion. JSONL and TSV order its source transaction after their worker data
 transactions in the coordinated commit set so ordinary restart does not treat
 unpublished work as complete.
 
-The public `meadowlark::append_all(...)` operation declared in
-`meadowlark/meadowlark.h` preflights its typed input plan through `/`, skips
-sources already present, and dispatches missing inputs. The Meadowlark app is a
-thin command-line caller of this library operation. The durable invariant is:
+Disk-backed appends sample the file before reading. The source `@` record
+also reports `mtime` as a decimal string to preserve nanoseconds and `size` in
+bytes. For compressed input both describe the file on disk. Supplied text
+has no filesystem attributes. An mtime outside the signed 64-bit nanosecond
+range is omitted.
 
-> Rerunning Meadowlark with the complete source list skips committed sources
-> and safely retries missing or interrupted sources.
+Batch append and managed startup compare each available annotation on the
+filename's `/` interval independently. A newer disk mtime or a different byte
+size calls for replacement. An existing filename with neither annotation is
+left alone. Both paths discover new files regardless of their age.
 
 JSONL and TSV coordinate their source transaction and worker transactions.
 Whole JSON, text, and code use one transaction per complete file and share
@@ -442,7 +447,7 @@ transactions would not by itself bound memory use.
 
 For very large inputs, split at JSONL record boundaries and append the parts as
 separate logical files. Each part has its own source identity and commit set.
-Rerunning `append_all` with the same part filenames skips completed parts and
+Rerunning `append_all` with the same part filenames skips unchanged completed parts and
 retries missing ones. This is the agreed practical workaround, not a change to
 the file-level publication contract; disk-backed prepared-transaction memory
 release is not implemented.
